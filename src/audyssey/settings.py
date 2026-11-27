@@ -127,6 +127,9 @@ class Settings(BaseSettings):
     # Optional JSON file with the agent's own thresholds and stage options.
     stem_agent_config: str = ""
     stem_agent_timeout_s: float = Field(default=120, gt=0)
+    # The agent's overall is 1.0 ACCEPT / 0.4 HOLD / 0.0 REJECT, not the SAM Judge 1-5 scale,
+    # so filter=agent uses this instead of judge_pass_threshold. 0.4 also passes HOLD.
+    stem_agent_pass_threshold: float = Field(default=1.0, ge=0, le=1)
 
     def planner_endpoint(self) -> LLMEndpoint:
         return LLMEndpoint(

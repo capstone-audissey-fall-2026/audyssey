@@ -81,10 +81,17 @@ def load_tools(settings: Settings) -> Tools:
     generation = import_module(f"audyssey.tools.generation.{settings.generator}")
 
     # Tool servers may run elsewhere with their own settings; thresholds are the app's.
+    # The agent scores its decision on its own 0-1 scale (see stem_agent_pass_threshold).
+    judge_threshold = (
+        settings.stem_agent_pass_threshold
+        if settings.filter == "agent"
+        else settings.judge_pass_threshold
+    )
+
     @wraps(filtering.judge)
     def judge(mono: Path, track: Path, plan: SourcePlan) -> FilterResult:
         result = filtering.judge(mono, track, plan)
-        return judge_verdict(result, settings.judge_pass_threshold)
+        return judge_verdict(result, judge_threshold)
 
     @wraps(generation.score_generation)
     def score_generation(

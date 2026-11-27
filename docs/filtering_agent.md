@@ -21,9 +21,12 @@
 
 ## AUDYSSEY 계약과의 대응
 
-앱은 `scores["overall"] ≥ AUDYSSEY_JUDGE_PASS_THRESHOLD`(기본 0.5)로 합격을 다시 정합니다(`judge_verdict`). 그래서 에이전트 결정을 `overall`로 옮깁니다.
+앱은 `scores["overall"]`과 기준을 비교해 합격을 다시 정합니다(`judge_verdict`). 그래서 에이전트 결정을 `overall`로 옮깁니다.
 
-| 에이전트 결정 | `overall` | 기본 기준 0.5에서 |
+- 에이전트 점수는 SAM Audio Judge의 1~5 척도와 다르므로, filter=agent일 때는 `AUDYSSEY_JUDGE_PASS_THRESHOLD` 대신 `AUDYSSEY_STEM_AGENT_PASS_THRESHOLD`(기본 1.0)를 씁니다.
+- 그래서 SAM Judge 기준을 보정해 바꿔도(예: 3.0) 에이전트 판정은 달라지지 않습니다.
+
+| 에이전트 결정 | `overall` | 기본 기준 1.0에서 |
 |---|---|---|
 | ACCEPT | 1.0 | 통과 |
 | HOLD | 0.4 | 불합격 → 다시 분리 (애매한 트랙은 자동 선별하지 않음) |
@@ -35,9 +38,9 @@
   - `p_missing`: 누락 확률
   - `recall` = 1 − `p_missing`, `precision` = 1 − `p_other` (SAM Audio Judge와 같은 뜻)
   - 앞 단계에서 멈추면 뒤 단계 확률은 없습니다.
-- `reason`에는 실패한 단계와 이유가 남습니다(예: `judge overall 0.00 < 0.5: agent REJECT at purity: non-target sound audible (heard: crowd noise)`).
+- `reason`에는 실패한 단계와 이유가 남습니다(예: `judge overall 0.00 < 1.0: agent REJECT at purity: non-target sound audible (heard: crowd noise)`).
 - `suggestion`은 완전성 실패에서 누락 구간을 찾았을 때만 만듭니다. 그 구간을 `spans`에 더해 다음 분리에서 SAM Audio의 양성 앵커로 쓰이게 합니다. 순수성·존재성 실패는 제안 없이 시드만 바꿔 다시 분리합니다.
-- HOLD 트랙도 통과시키려면 `AUDYSSEY_JUDGE_PASS_THRESHOLD=0.4`로 둡니다. 다만 아래 재생 실험에서 정밀도가 0.84에서 0.62로 떨어졌습니다.
+- HOLD 트랙도 통과시키려면 `AUDYSSEY_STEM_AGENT_PASS_THRESHOLD=0.4`로 둡니다. 다만 아래 재생 실험에서 정밀도가 0.84에서 0.62로 떨어졌습니다.
 
 ## 실행
 

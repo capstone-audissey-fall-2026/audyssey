@@ -310,6 +310,7 @@ Studio 주소(Agent Server 기본 `http://127.0.0.1:2024`)에서 `audyssey`를 �
 | `AUDYSSEY_STEM_AGENT_API_KEY` | 빈 값 | filter=agent 판정 서버 키 (vLLM은 보통 비움) |
 | `AUDYSSEY_STEM_AGENT_CONFIG` | 빈 값 | filter=agent 임계값·단계 설정 JSON 경로. 비우면 검증된 기본값 |
 | `AUDYSSEY_STEM_AGENT_TIMEOUT_S` | `120` | filter=agent 판정 요청 하나의 제한 시간(초) |
+| `AUDYSSEY_STEM_AGENT_PASS_THRESHOLD` | `1.0` | filter=agent 합격 기준. 에이전트 `overall`(ACCEPT 1.0 / HOLD 0.4 / REJECT 0.0)과 비교하며, filter=agent일 때는 `AUDYSSEY_JUDGE_PASS_THRESHOLD` 대신 쓰임. `0.4`면 HOLD도 통과 |
 | `AUDYSSEY_GENERATOR` | `stub` | 생성·채점 도구. `stub`, `real`, `remote` (Compose 기본 `remote`) |
 | `AUDYSSEY_SEPARATOR_URL` / `AUDYSSEY_FILTER_URL` / `AUDYSSEY_GROUNDING_URL` / `AUDYSSEY_GENERATOR_URL` | 빈 값 | remote 도구 서버 주소. remote인데 비어 있으면 시작할 때 오류 (Compose 기본 `http://separation:8700` 등) |
 | `AUDYSSEY_TOOL_TOKEN` | 빈 값 | 도구 서버 Bearer 토큰. main과 도구 서버에 같은 값 |
@@ -352,7 +353,7 @@ real 분리 검수는 오디오를 듣는 검수기(오디오를 지원하는 �
 |---|---|---|
 | `AUDYSSEY_MAX_PLAN_ROUNDS` | `2` | 플래닝 최대 횟수 |
 | `AUDYSSEY_MAX_SEPARATION_RETRIES` | `2` | 소스마다 다시 분리하는 횟수 (총 시도 = 1 + 이 값) |
-| `AUDYSSEY_JUDGE_PASS_THRESHOLD` | `0.5` | Judge overall 합격 기준 (보정 전). 앱이 판정 서버가 돌려준 점수로 판정하므로 **앱의 값**이 쓰임 |
+| `AUDYSSEY_JUDGE_PASS_THRESHOLD` | `0.5` | SAM Audio Judge overall 합격 기준 (보정 전, filter=agent에는 쓰지 않음). 앱이 판정 서버가 돌려준 점수로 판정하므로 **앱의 값**이 쓰임 |
 | `AUDYSSEY_MAX_DURATION_S` | `30` | 업로드 영상 길이 상한(초) |
 | `AUDYSSEY_MAX_UPLOAD_MB` | `200` | 업로드 파일 크기 상한. main과 도구 서버 모두 적용, 넘으면 413 |
 | `AUDYSSEY_WORK_DIR` | `work/jobs` | 작업 폴더 |

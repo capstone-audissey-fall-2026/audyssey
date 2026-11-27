@@ -125,8 +125,34 @@ class StemAgentWiringTests(unittest.TestCase):
             )
         self.assertFalse(result.passed)
         self.assertEqual(
-            result.reason, "judge overall 0.00 < 0.5: agent REJECT at purity: leak"
+            result.reason, "judge overall 0.00 < 1.0: agent REJECT at purity: leak"
         )
+
+    def judge_with(self, overall: float, **settings):
+        tool_result = FilterResult(passed=False, scores={"overall": overall})
+        with mock.patch.object(filtering_agent, "judge", return_value=tool_result):
+            tools = load_tools(
+                Settings(filter="agent", stem_agent_url="http://judge/v1", **settings)
+            )
+            return tools.judge(
+                Path("m.wav"),
+                Path("t.wav"),
+                SourcePlan(name="a", kind="sfx", description="a"),
+            )
+
+    def test_agent_ignores_the_sam_judge_threshold(self):
+        # SAM Judge scores ~1-5; a calibrated judge threshold must not fail every ACCEPT.
+        for judge_threshold in (0.5, 3.0):
+            self.assertTrue(
+                self.judge_with(1.0, judge_pass_threshold=judge_threshold).passed
+            )
+            self.assertFalse(
+                self.judge_with(0.4, judge_pass_threshold=judge_threshold).passed
+            )
+
+    def test_agent_pass_threshold_can_keep_hold(self):
+        self.assertTrue(self.judge_with(0.4, stem_agent_pass_threshold=0.4).passed)
+        self.assertFalse(self.judge_with(0.0, stem_agent_pass_threshold=0.4).passed)
 
     def test_sam_judge_reason_is_not_repeated(self):
         tool = FilterResult(
