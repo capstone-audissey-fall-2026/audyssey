@@ -31,6 +31,7 @@ export default function SelectedTrackPanel({ row, job, pendingSpans, disabled, e
   const whyId = `${uid}-why`;
   const reason = disabled ?? ("disabledReason" in action ? action.disabledReason : null);
   const hasAudio = row.status === "done" && row.trackPath !== null;
+  const trimmed = !!job.sources.find((s) => s.id === row.id)?.untrimmed_path;
   const pitchLabel = `${row.pitch > 0 ? "+" : ""}${row.pitch} st`;
 
   return (
@@ -114,6 +115,17 @@ export default function SelectedTrackPanel({ row, job, pendingSpans, disabled, e
                 +
               </button>
             </span>
+          ) : null}
+          {hasAudio && (row.spans.length > 0 || trimmed) ? (
+            <button
+              className="btn sm"
+              disabled={disabled !== null || pendingSpans !== null}
+              onClick={() => onAction(trimmed ? "Restoring the full track" : "Trimming to spans", [{ type: "trim", source_id: row.id, undo: trimmed }])}
+              title={trimmed ? "Bring back the audio outside the spans" : "Mute the track outside its spans"}
+              type="button"
+            >
+              {trimmed ? "Undo trim" : "Trim to spans"}
+            </button>
           ) : null}
         </div>
         {error ? (

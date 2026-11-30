@@ -77,6 +77,8 @@ class Source(Model):
     origin: Literal["separated", "generated"] = "separated"
     replaces: str | None = None
     track_path: str | None = None
+    # Set while the track is trimmed to its spans: the full track, for undo.
+    untrimmed_path: str | None = None
     filter: FilterResult | None = None
     status: SourceStatus = "pending"
     attempts: int = 0
@@ -158,6 +160,14 @@ class Reseparate(Model):
     spans: list[Span] | None = None
 
 
+class Trim(Model):
+    """Mute the track outside its spans (undo=True restores the full track)."""
+
+    type: Literal["trim"] = "trim"
+    source_id: str
+    undo: bool = False
+
+
 class Generate(Model):
     type: Literal["generate"] = "generate"
     source_id: str
@@ -176,7 +186,15 @@ class Render(Model):
 
 
 Command = Annotated[
-    Keep | Drop | SetGain | SetPitch | Reseparate | Generate | AddSource | Render,
+    Keep
+    | Drop
+    | SetGain
+    | SetPitch
+    | Reseparate
+    | Trim
+    | Generate
+    | AddSource
+    | Render,
     Field(discriminator="type"),
 ]
 
@@ -197,7 +215,20 @@ class NoCommand(Model):
     type: Literal["none"] = "none"
 
 
-RouteDecision = Annotated[Command | Clarify | NoCommand, Field(discriminator="type")]
+# Trim is a UI action; the router keeps its own command set.
+RouteDecision = Annotated[
+    Keep
+    | Drop
+    | SetGain
+    | SetPitch
+    | Reseparate
+    | Generate
+    | AddSource
+    | Render
+    | Clarify
+    | NoCommand,
+    Field(discriminator="type"),
+]
 
 
 def parse_decision(data: dict) -> RouteDecision:

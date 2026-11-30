@@ -35,6 +35,8 @@ export function commandSentence(command: Command, view: JobView): string {
       return `Re-separate ${name}`;
     case "generate":
       return `Generate ${name} instead`;
+    case "trim":
+      return command.undo ? `Restore the full ${name} track` : `Trim ${name} to its spans`;
   }
 }
 

@@ -1,5 +1,7 @@
 import json
 import logging
+
+import numpy as np
 from collections.abc import Callable
 from functools import wraps
 from pathlib import Path
@@ -24,11 +26,20 @@ from audyssey.contracts import (
     Reseparate,
     SetGain,
     SetPitch,
+    Trim,
     Source,
     SourcePlan,
     StepStatus,
 )
-from audyssey.media import compute_peaks, extract_audio, is_silent, probe, write_silence
+from audyssey.media import (
+    compute_peaks,
+    extract_audio,
+    is_silent,
+    probe,
+    read_wav,
+    write_silence,
+    write_wav,
+)
 from audyssey.settings import Settings
 from audyssey.store import JobStore
 from audyssey.tools import Tools, load_tools
@@ -111,7 +122,7 @@ def apply_review(job: Job, reviewed: list[ReviewedSource]) -> None:
             number += 1
             source = Source(id=f"s{number}", plan=r.plan, origin=r.origin)
         source.status, source.attempts = "pending", 0
-        source.track_path, source.filter = None, None
+        source.track_path, source.filter, source.untrimmed_path = None, None, None
         sources.append(source)
     job.sources = sources
     # The user has reviewed every source, so earlier validator objections no longer
@@ -119,6 +130,27 @@ def apply_review(job: Job, reviewed: list[ReviewedSource]) -> None:
     job.plan_issues = []
     keep = {f"{k}:{s.id}" for s in sources for k in ("separate", "generate")}
     job.steps = [s for s in job.steps if ":" not in s.key or s.key in keep]
+
+
+def trim_to_spans(track: Path, spans: list, out: Path, fade_s: float = 0.01) -> Path:
+    """Copy of the track that is silent outside the spans, with short fades at the edges."""
+    audio = read_wav(track)
+    gain = np.zeros(len(audio), dtype=np.float32)
+    fade = max(1, round(fade_s * 48000))
+    for span in spans:
+        start, end = (
+            max(0, round(span.start * 48000)),
+            min(len(audio), round(span.end * 48000)),
+        )
+        if end <= start:
+            continue
+        window = np.ones(end - start, dtype=np.float32)
+        n = min(fade, (end - start) // 2)
+        if n:
+            ramp = np.linspace(0, 1, n, dtype=np.float32)
+            window[:n], window[-n:] = ramp, ramp[::-1]
+        gain[start:end] = np.maximum(gain[start:end], window)
+    return write_wav(out, audio * gain[:, None])
 
 
 def update_step(job: Job, ctx: Context, step: StepStatus) -> None:
@@ -914,6 +946,15 @@ def check_command(job: Job, cmd: Command) -> None:
         elif isinstance(cmd, SetPitch):
             if source is None:
                 raise ValueError("residual does not support pitch")
+        elif isinstance(cmd, Trim):
+            if source is None:
+                raise ValueError("residual cannot be trimmed")
+            if not source.track_path:
+                raise ValueError("the source has no track yet")
+            if not cmd.undo and not source.plan.spans:
+                raise ValueError("the source has no spans to trim to")
+            if cmd.undo and not source.untrimmed_path:
+                raise ValueError("the track is not trimmed")
         elif isinstance(cmd, Reseparate):
             if source is None:
                 raise ValueError("residual cannot be reseparated")
@@ -995,8 +1036,22 @@ def handle_command(job: Job, cmd: Command, ctx: Context) -> Job:
         elif isinstance(cmd, SetPitch):
             assert source is not None
             source.pitch_semitones = cmd.semitones
+        elif isinstance(cmd, Trim):
+            assert source is not None and source.track_path is not None
+            if cmd.undo:
+                source.track_path, source.untrimmed_path = source.untrimmed_path, None
+            else:
+                full = source.untrimmed_path or source.track_path
+                directory = ctx.store.dir(job.id)
+                out = directory / f"tracks/{source.id}.trimmed.wav"
+                trim_to_spans(directory / full, source.plan.spans, out)
+                source.untrimmed_path = full
+                source.track_path = out.relative_to(directory).as_posix()
+            if source.origin == "separated":
+                refresh_residual(job, ctx)
         elif isinstance(cmd, Reseparate):
             assert source is not None
+            source.untrimmed_path = None
             plan = reseparation_plan(source, cmd)
             source.plan, source.attempts = plan, 0
             process_source(job, source, ctx)

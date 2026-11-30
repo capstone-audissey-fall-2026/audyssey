@@ -17,6 +17,7 @@ from audyssey.contracts import (
     Render,
     Reseparate,
     AddSource,
+    Trim,
 )
 from audyssey.media import read_wav, extract_audio
 from audyssey.settings import Settings
@@ -144,6 +145,29 @@ class GraphTests(unittest.TestCase):
         self.assertEqual([source.status for source in job.sources], ["failed"] * 3)
         messages = [s.message for s in job.steps if s.key.startswith("separate:")]
         self.assertTrue(all("ReadTimeout" in message for message in messages))
+
+    def test_trim_mutes_outside_spans_and_undo_restores(self):
+        job = graph.analyze(self.job, self.ctx)
+        source = next(s for s in job.sources if s.plan.spans and s.track_path)
+        full = source.track_path
+        job = graph.handle_command(job, Trim(source_id=source.id), self.ctx)
+        source = job.find_source(source.id)
+        self.assertEqual(source.untrimmed_path, full)
+        self.assertNotEqual(source.track_path, full)
+        trimmed = read_wav(self.directory / source.track_path)
+        self.assertEqual(trimmed.shape, read_wav(self.directory / full).shape)
+        inside = np.zeros(len(trimmed), dtype=bool)
+        for span in source.plan.spans:
+            inside[round(span.start * 48000):round(span.end * 48000)] = True
+        self.assertTrue(np.all(trimmed[~inside] == 0))
+        # Trimming again starts from the full track, not the trimmed one.
+        job = graph.handle_command(job, Trim(source_id=source.id), self.ctx)
+        self.assertEqual(job.find_source(source.id).untrimmed_path, full)
+        job = graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
+        source = job.find_source(source.id)
+        self.assertEqual((source.track_path, source.untrimmed_path), (full, None))
+        with self.assertRaisesRegex(ValueError, "not trimmed"):
+            graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
 
     def test_plan_round_limit_warns(self):
         self.ctx.settings.visual_prompt = True
