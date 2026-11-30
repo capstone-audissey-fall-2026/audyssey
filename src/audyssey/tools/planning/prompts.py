@@ -38,11 +38,20 @@ fight", "in the background"). Use singular nouns. Speech: "man speaking" or
 playing" for a whole score. Ambience: a bare noun such as "rain" or "traffic".
 """
     else:
-        policy = """Describe acoustic properties in concise English.
-Purpose: generate a scene-appropriate soundtrack. Propose sounds supported
+        policy = """Purpose: generate a scene-appropriate soundtrack. Propose sounds supported
 by visible actions or the scene, even when the original soundtrack is silent.
 Do not require a proposed sound to be audible in the original. Do not propose
 dialogue or unrelated effects. Prefer a small set of distinct useful sources.
+description is passed verbatim as the generator's text prompt. Write a short
+lowercase English noun phrase of one to four words naming one sound: its source,
+optionally with its action, e.g. "dog barking", "church bell ringing",
+"footsteps on gravel", "drum kit", "road traffic". No sentences, articles or
+ending punctuation. One sound per description: never list synonyms or several
+sounds with commas or "and". Keep only category words such as "acoustic",
+"electric" or "outdoor"; omit mood, intensity, tempo, origin, scene context and
+timing (e.g. "building tension", "heavy rhythm", "in the distance"). Music: the
+instrument name, e.g. "piano", "drums", or "orchestral music" for a whole score.
+Ambience: a bare noun such as "wind" or "rain", or "<place> ambience".
 """
     evidence = (
         "The video includes its audio track; use both audible and visual evidence.\n"
