@@ -2,6 +2,7 @@ import type { Command, Job, Method, SourceKind, Span } from "../types";
 
 export const NEW_TRACK_KINDS: SourceKind[] = ["sfx", "ambience", "music", "dialogue"];
 export const METHOD_LABEL: Record<Method, string> = { separate: "Separate (SAM Audio)", generate: "Generate (internal model)" };
+export const ELEVENLABS_LABEL = "Generate (ElevenLabs)";
 
 export interface NewTrackForm { name: string; kind: SourceKind; description: string; method: Method }
 

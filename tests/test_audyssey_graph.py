@@ -18,6 +18,7 @@ from audyssey.contracts import (
     Reseparate,
     AddSource,
     Trim,
+    Generate,
 )
 from audyssey.media import read_wav, extract_audio
 from audyssey.settings import Settings
@@ -177,6 +178,26 @@ class GraphTests(unittest.TestCase):
         job = graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
         with self.assertRaisesRegex(ValueError, "not trimmed"):
             graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
+
+    def test_elevenlabs_sources_use_the_elevenlabs_generator(self):
+        graph.analyze(self.job, self.ctx)
+        calls = []
+
+        def fake(video, plan, out, seed):
+            calls.append(plan.name)
+            return self.ctx.tools.generate(video, plan, out, seed)
+
+        source = next(s for s in self.job.sources if s.plan.kind != "dialogue")
+        # Without a key the generation fails on that source only.
+        job = graph.handle_command(self.job, Generate(source_id=source.id, generator="elevenlabs"), self.ctx)
+        made = next(s for s in job.sources if s.replaces == source.id)
+        self.assertEqual((made.generator, made.status), ("elevenlabs", "failed"))
+        self.ctx.tools = replace(self.ctx.tools, generate_elevenlabs=fake)
+        job = graph.handle_command(job, Generate(source_id=source.id), self.ctx)
+        made = next(s for s in job.sources if s.replaces == source.id)
+        self.assertEqual(made.generator, "elevenlabs")
+        self.assertEqual(made.status, "done")
+        self.assertTrue(calls)
 
     def test_plan_round_limit_warns(self):
         self.ctx.settings.visual_prompt = True

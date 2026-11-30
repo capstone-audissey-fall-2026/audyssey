@@ -93,6 +93,7 @@ class ReviewedSource(BaseModel):
     id: str | None = None
     plan: SourcePlan
     origin: Literal["separated", "generated"] = "separated"
+    generator: Literal["internal", "elevenlabs"] = "internal"
 
 
 def apply_review(job: Job, reviewed: list[ReviewedSource]) -> None:
@@ -116,11 +117,18 @@ def apply_review(job: Job, reviewed: list[ReviewedSource]) -> None:
     for r in reviewed:
         if r.id in existing:
             source = existing[r.id].model_copy(
-                update={"plan": r.plan, "origin": r.origin, "replaces": None}
+                update={
+                    "plan": r.plan,
+                    "origin": r.origin,
+                    "generator": r.generator,
+                    "replaces": None,
+                }
             )
         else:
             number += 1
-            source = Source(id=f"s{number}", plan=r.plan, origin=r.origin)
+            source = Source(
+                id=f"s{number}", plan=r.plan, origin=r.origin, generator=r.generator
+            )
         source.status, source.attempts = "pending", 0
         source.track_path, source.filter, source.untrimmed_path = None, None, None
         sources.append(source)
@@ -203,7 +211,12 @@ def generate_source(job: Job, source: Source, ctx: Context) -> None:
             )
             out = directory / f"tracks/{source.id}.attempt{source.attempts}.wav"
             attempts.append(out)
-            path = ctx.tools.generate(
+            generate = ctx.tools.generate
+            if source.generator == "elevenlabs":
+                if ctx.tools.generate_elevenlabs is None:
+                    raise RuntimeError("ElevenLabs is not configured (no API key)")
+                generate = ctx.tools.generate_elevenlabs
+            path = generate(
                 directory / job.video_path,
                 source.plan,
                 out,
@@ -1014,6 +1027,7 @@ def handle_command(job: Job, cmd: Command, ctx: Context) -> Job:
             id=f"s{number}",
             plan=plans[0],
             origin="generated" if cmd.method == "generate" else "separated",
+            generator=cmd.generator,
         )
         job.sources.append(source)
         process_source(job, source, ctx)
@@ -1027,6 +1041,8 @@ def handle_command(job: Job, cmd: Command, ctx: Context) -> Job:
             assert source is not None
             target_source, plan = generation_plan(job, source, cmd.description)
             target_source.plan = plan
+            if cmd.generator is not None:
+                target_source.generator = cmd.generator
             if target_source not in job.sources:
                 job.sources.append(target_source)
             if target_source.replaces:

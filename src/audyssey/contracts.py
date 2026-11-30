@@ -71,10 +71,15 @@ class FilterResult(Model):
 SourceStatus = Literal["pending", "running", "done", "failed", "skipped"]
 
 
+Generator = Literal["internal", "elevenlabs"]
+
+
 class Source(Model):
     id: str
     plan: SourcePlan
     origin: Literal["separated", "generated"] = "separated"
+    # Which model generates it (generated sources only).
+    generator: Generator = "internal"
     replaces: str | None = None
     track_path: str | None = None
     # Set while the track is trimmed to its spans: the full track, for undo.
@@ -175,12 +180,14 @@ class Generate(Model):
     type: Literal["generate"] = "generate"
     source_id: str
     description: str | None = None
+    generator: Generator | None = None  # None keeps the source's (internal by default)
 
 
 class AddSource(Model):
     type: Literal["add_source"] = "add_source"
     plan: SourcePlan
     method: Literal["separate", "generate"] = "separate"
+    generator: Generator = "internal"
 
 
 class Render(Model):

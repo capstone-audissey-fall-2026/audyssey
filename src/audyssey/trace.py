@@ -206,6 +206,7 @@ TOOL_STEPS = {
     "locate": "ground",
     "mask_video": "ground",
     "generate": "generate",
+    "generate_elevenlabs": "generate",
     "score_generation": "score",
 }
 

@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import type { TrackRow } from "../lib/adapter";
 import { trackFailureText } from "../lib/errors";
-import { METHOD_LABEL } from "../lib/newTrack";
+import { ELEVENLABS_LABEL, METHOD_LABEL } from "../lib/newTrack";
 import { statusView } from "../lib/selection";
 import { pitchCommands, primaryAction } from "../lib/trackActions";
 import type { Command, Job, Method, Span } from "../types";
@@ -23,15 +23,23 @@ const STATUS_CLASS = { ok: "done", run: "run", wait: "queue", err: "fail" } as c
 
 export default function SelectedTrackPanel({ row, job, pendingSpans, disabled, error, hasUnsavedEdits, onDiscardEdits, onAction, initialMethod }: SelectedTrackPanelProps) {
   const uid = useId();
-  const [method, setMethod] = useState<Method>(initialMethod ?? (row.origin === "generated" ? "generate" : "separate"));
+  const current = job.sources.find((s) => s.id === row.id);
+  // "elevenlabs" is Generate with the ElevenLabs model instead of the internal one.
+  const [method, setMethod] = useState<Method | "elevenlabs">(
+    initialMethod ?? (row.origin === "generated" ? (current?.generator === "elevenlabs" ? "elevenlabs" : "generate") : "separate"),
+  );
   const [edited, setEdited] = useState<string | null>(null);
   const description = edited ?? row.description;
   const status = statusView(row, job.state === "running");
-  const action = primaryAction(row, method, pendingSpans, job, description);
+  const base = primaryAction(row, method === "elevenlabs" ? "generate" : method, pendingSpans, job, description);
+  const action =
+    "command" in base && base.command.type === "generate"
+      ? { label: base.label, command: { ...base.command, generator: method === "elevenlabs" ? ("elevenlabs" as const) : ("internal" as const) } }
+      : base;
   const whyId = `${uid}-why`;
   const reason = disabled ?? ("disabledReason" in action ? action.disabledReason : null);
   const hasAudio = row.status === "done" && row.trackPath !== null;
-  const trimmed = !!job.sources.find((s) => s.id === row.id)?.untrimmed_path;
+  const trimmed = !!current?.untrimmed_path;
   const pitchLabel = `${row.pitch > 0 ? "+" : ""}${row.pitch} st`;
 
   return (
@@ -74,9 +82,10 @@ export default function SelectedTrackPanel({ row, job, pendingSpans, disabled, e
         ) : null}
         <div className="desc">
           <label htmlFor={`${uid}-method`}>Method</label>
-          <select id={`${uid}-method`} value={method} onChange={(e) => setMethod(e.target.value as Method)}>
+          <select id={`${uid}-method`} value={method} onChange={(e) => setMethod(e.target.value as Method | "elevenlabs")}>
             <option value="separate">{METHOD_LABEL.separate}</option>
             <option value="generate">{METHOD_LABEL.generate}</option>
+            <option value="elevenlabs">{ELEVENLABS_LABEL}</option>
           </select>
         </div>
         <div className="desc">

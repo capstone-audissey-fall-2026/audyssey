@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { continueJob, savePlan, type ReviewedSource } from "../api";
-import { METHOD_LABEL, NEW_TRACK_KINDS } from "../lib/newTrack";
+import { ELEVENLABS_LABEL, METHOD_LABEL, NEW_TRACK_KINDS } from "../lib/newTrack";
 import type { Job, Method, SourceKind, Span } from "../types";
 import Icon from "./Icon";
 
@@ -14,7 +14,8 @@ interface ReviewPanelProps {
 }
 
 const round = (t: number) => Math.round(t * 10) / 10;
-const methodOf = (s: ReviewedSource): Method => (s.origin === "generated" ? "generate" : "separate");
+const methodOf = (s: ReviewedSource): Method | "elevenlabs" =>
+  s.origin === "separated" ? "separate" : s.generator === "elevenlabs" ? "elevenlabs" : "generate";
 
 // What is wrong with the draft, or null when it can run. Mirrors the server's checks.
 export function reviewProblem(draft: ReviewedSource[], duration: number): string | null {
@@ -36,7 +37,7 @@ export function reviewProblem(draft: ReviewedSource[], duration: number): string
 // The planner's sources, editable before separation: name, kind, method, prompt and spans.
 export default function ReviewPanel({ job, busy, time, run, receive, onSeek }: ReviewPanelProps) {
   const [draft, setDraft] = useState<ReviewedSource[]>(() =>
-    job.sources.map((s) => ({ id: s.id, origin: job.silent ? "generated" : s.origin, plan: { ...s.plan, spans: s.plan.spans.map((sp) => ({ ...sp })) } })),
+    job.sources.map((s) => ({ id: s.id, origin: job.silent ? "generated" : s.origin, generator: s.generator ?? "internal", plan: { ...s.plan, spans: s.plan.spans.map((sp) => ({ ...sp })) } })),
   );
   const [error, setError] = useState<string | null>(null);
   const problem = reviewProblem(draft, job.duration);
@@ -97,12 +98,24 @@ export default function ReviewPanel({ job, busy, time, run, receive, onSeek }: R
                 </label>
                 <label>
                   Method
-                  <select value={methodOf(s)} onChange={(e) => update(index, (x) => ({ ...x, origin: e.target.value === "generate" ? "generated" : "separated" }))}>
+                  <select
+                    value={methodOf(s)}
+                    onChange={(e) =>
+                      update(index, (x) => ({
+                        ...x,
+                        origin: e.target.value === "separate" ? "separated" : "generated",
+                        generator: e.target.value === "elevenlabs" ? "elevenlabs" : "internal",
+                      }))
+                    }
+                  >
                     <option value="separate" disabled={job.silent}>
                       {METHOD_LABEL.separate}
                     </option>
                     <option value="generate" disabled={s.plan.kind === "dialogue"}>
                       {METHOD_LABEL.generate}
+                    </option>
+                    <option value="elevenlabs" disabled={s.plan.kind === "dialogue"}>
+                      {ELEVENLABS_LABEL}
                     </option>
                   </select>
                 </label>

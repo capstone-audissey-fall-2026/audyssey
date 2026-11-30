@@ -33,6 +33,7 @@ export interface Source {
   id: string;
   plan: SourcePlan;
   origin: "separated" | "generated";
+  generator?: Generator;
   replaces: string | null;
   track_path: string | null;
   untrimmed_path?: string | null; // set while the track is trimmed to its spans
@@ -57,6 +58,8 @@ export interface StepStatus {
 export interface RenderOutput { mix_wav: string; video_mp4: string; stems: string[] }
 
 export type Method = "separate" | "generate";
+// Which model generates a generated source.
+export type Generator = "internal" | "elevenlabs";
 
 export interface Job {
   id: string;
@@ -84,8 +87,8 @@ export type Command =
   | { type: "set_pitch"; source_id: string; semitones: number }
   | { type: "reseparate"; source_id: string; description?: string | null; spans?: Span[] | null }
   | { type: "trim"; source_id: string; undo?: boolean; spans?: Span[] | null }
-  | { type: "generate"; source_id: string; description?: string | null }
-  | { type: "add_source"; plan: SourcePlan; method: Method }
+  | { type: "generate"; source_id: string; description?: string | null; generator?: Generator }
+  | { type: "add_source"; plan: SourcePlan; method: Method; generator?: Generator }
   | { type: "render"; include_residual_stem: boolean };
 
 export interface Clarify {
