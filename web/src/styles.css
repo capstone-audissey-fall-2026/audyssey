@@ -401,3 +401,5 @@ dialog.drawer::backdrop { background: rgba(0, 0, 0, 0.5); }
 .review-spans ul { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 4px; }
 .review-spans li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .review-spans input[type="number"] { width: 5.5em; }
+/* The Continue button stays in view while the source list scrolls. */
+.detail.review .actions { position: sticky; bottom: 0; z-index: 1; padding: 8px 0; background: var(--raise); border-top: 1px solid var(--border); }
