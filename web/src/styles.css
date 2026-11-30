@@ -403,3 +403,8 @@ dialog.drawer::backdrop { background: rgba(0, 0, 0, 0.5); }
 .review-spans input[type="number"] { width: 5.5em; }
 /* The Continue button stays in view while the source list scrolls. */
 .detail.review .actions { position: sticky; bottom: 0; z-index: 1; padding: 8px 0; background: var(--raise); border-top: 1px solid var(--border); }
+
+/* Click the track name to rename it (Enter saves, Escape cancels). */
+.title-edit { all: unset; cursor: text; border-bottom: 1px dashed transparent; }
+.title-edit:hover:not(:disabled), .title-edit:focus-visible { border-bottom-color: currentColor; }
+.title-input { flex: 1 1 auto; min-width: 0; font: inherit; font-weight: 600; }

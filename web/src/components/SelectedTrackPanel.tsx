@@ -29,6 +29,7 @@ export default function SelectedTrackPanel({ row, job, pendingSpans, disabled, e
     initialMethod ?? (row.origin === "generated" ? (current?.generator === "elevenlabs" ? "elevenlabs" : "generate") : "separate"),
   );
   const [edited, setEdited] = useState<string | null>(null);
+  const [name, setName] = useState<string | null>(null); // the title being edited
   const description = edited ?? row.description;
   const status = statusView(row, job.state === "running");
   const base = primaryAction(row, method === "elevenlabs" ? "generate" : method, pendingSpans, job, description);
@@ -48,7 +49,31 @@ export default function SelectedTrackPanel({ row, job, pendingSpans, disabled, e
       <article className="detail sel" style={{ ["--oc" as string]: row.color }} aria-label={row.name}>
         <div className="d-head">
           <span className="sw" style={{ background: row.color }} aria-hidden="true" />
-          <h3>{row.name}</h3>
+          {name === null ? (
+            <h3>
+              <button className="title-edit" disabled={disabled !== null} onClick={() => setName(row.name)} title="Rename this track" type="button">
+                {row.name}
+              </button>
+            </h3>
+          ) : (
+            <input
+              aria-label="Track name"
+              autoFocus
+              className="title-input"
+              maxLength={60}
+              onBlur={() => setName(null)}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setName(null);
+                if (e.key === "Enter") {
+                  const next = name.trim();
+                  if (next && next !== row.name) onAction("Renaming", [{ type: "rename", source_id: row.id, name: next }]);
+                  setName(null);
+                }
+              }}
+              value={name}
+            />
+          )}
           {status.label ? (
             <span className={`st st-${STATUS_CLASS[status.tone ?? "err"]}`}>
               <Icon name={STATUS_ICON[status.tone ?? "err"]} />

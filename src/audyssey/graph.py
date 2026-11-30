@@ -25,6 +25,7 @@ from audyssey.contracts import (
     Render,
     Reseparate,
     SetGain,
+    Rename,
     SetPitch,
     Trim,
     Source,
@@ -959,6 +960,14 @@ def check_command(job: Job, cmd: Command) -> None:
         elif isinstance(cmd, SetPitch):
             if source is None:
                 raise ValueError("residual does not support pitch")
+        elif isinstance(cmd, Rename):
+            if source is None:
+                raise ValueError("residual cannot be renamed")
+            name = cmd.name.strip()
+            if not name:
+                raise ValueError("name must not be empty")
+            if any(s.plan.name == name for s in job.sources if s.id != source.id):
+                raise ValueError("another source already has this name")
         elif isinstance(cmd, Trim):
             if source is None:
                 raise ValueError("residual cannot be trimmed")
@@ -1059,6 +1068,9 @@ def handle_command(job: Job, cmd: Command, ctx: Context) -> Job:
         elif isinstance(cmd, SetPitch):
             assert source is not None
             source.pitch_semitones = cmd.semitones
+        elif isinstance(cmd, Rename):
+            assert source is not None
+            source.plan = source.plan.model_copy(update={"name": cmd.name.strip()})
         elif isinstance(cmd, Trim):
             assert source is not None and source.track_path is not None
             if cmd.undo:

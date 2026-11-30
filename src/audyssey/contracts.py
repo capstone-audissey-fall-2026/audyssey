@@ -176,6 +176,12 @@ class Trim(Model):
     spans: list[Span] | None = None
 
 
+class Rename(Model):
+    type: Literal["rename"] = "rename"
+    source_id: str
+    name: str = Field(min_length=1, max_length=60)
+
+
 class Generate(Model):
     type: Literal["generate"] = "generate"
     source_id: str
@@ -202,6 +208,7 @@ Command = Annotated[
     | SetPitch
     | Reseparate
     | Trim
+    | Rename
     | Generate
     | AddSource
     | Render,

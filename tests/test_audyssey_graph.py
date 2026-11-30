@@ -19,6 +19,7 @@ from audyssey.contracts import (
     AddSource,
     Trim,
     Generate,
+    Rename,
 )
 from audyssey.media import read_wav, extract_audio
 from audyssey.settings import Settings
@@ -198,6 +199,14 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(made.generator, "elevenlabs")
         self.assertEqual(made.status, "done")
         self.assertTrue(calls)
+
+    def test_rename_changes_the_name_and_keeps_names_unique(self):
+        job = graph.analyze(self.job, self.ctx)
+        first, second = job.sources[:2]
+        job = graph.handle_command(job, Rename(source_id=first.id, name="  taiko drums "), self.ctx)
+        self.assertEqual(job.find_source(first.id).plan.name, "taiko drums")
+        with self.assertRaisesRegex(ValueError, "already has this name"):
+            graph.handle_command(job, Rename(source_id=second.id, name="taiko drums"), self.ctx)
 
     def test_plan_round_limit_warns(self):
         self.ctx.settings.visual_prompt = True
