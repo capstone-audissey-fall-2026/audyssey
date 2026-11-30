@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from fastapi import Body, FastAPI, HTTPException, Request, UploadFile
 import httpx
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -23,6 +24,7 @@ from audyssey.contracts import (
     Render,
     Reseparate,
     parse_command,
+    Trim,
 )
 from audyssey.graph import (
     Context,
@@ -57,6 +59,11 @@ def create_app(
     ctx = Context(tools or load_tools(settings), settings, JobStore(settings.work_dir))
     base_tools = ctx.tools
     app = FastAPI()
+    # Behind an SSH tunnel set AUDYSSEY_ALLOWED_HOSTS=localhost,127.0.0.1 so a
+    # DNS-rebinding page cannot drive the API; "*" (default) accepts any Host.
+    hosts = [h.strip() for h in settings.allowed_hosts.split(",") if h.strip()]
+    if hosts and hosts != ["*"]:
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
     app.state.ctx = ctx
     webui = webui_dir or Path(str(files("audyssey") / "webui"))
     locks: dict[str, Lock] = {}
@@ -215,7 +222,8 @@ def create_app(
         # Share the live job so edits made during analysis survive later saves.
         job = jobs.setdefault(job_id, snapshot)
         lock = locks.setdefault(job_id, Lock())
-        execution = isinstance(cmd, (Reseparate, Generate, AddSource, Render))
+        # Trim rewrites track and residual files, so it waits for the lock like the others.
+        execution = isinstance(cmd, (Reseparate, Generate, AddSource, Render, Trim))
         if execution and not lock.acquire(blocking=False):
             raise HTTPException(409, "job is busy")
         try:

@@ -103,9 +103,18 @@ def apply_review(job: Job, reviewed: list[ReviewedSource]) -> None:
         raise ValueError("job is not waiting for plan review")
     if not reviewed:
         raise ValueError("keep at least one source")
-    names = [r.plan.name for r in reviewed]
+    names = [r.plan.name.strip() for r in reviewed]
+    if not all(names) or any(len(n) > 60 for n in names):
+        raise ValueError("source names need 1-60 characters")
     if len(set(names)) != len(names):
         raise ValueError("source names must be unique")
+    ids = [r.id for r in reviewed if r.id]
+    if len(set(ids)) != len(ids):
+        raise ValueError("a source appears twice")
+    if any(r.origin == "generated" and r.plan.kind == "dialogue" for r in reviewed):
+        raise ValueError("dialogue is not generated")
+    if any(len(r.plan.spans) > 32 for r in reviewed):
+        raise ValueError("at most 32 spans per source")
     if job.silent and any(r.origin == "separated" for r in reviewed):
         raise ValueError("silent videos only support generation")
     _, issues = check_plans([r.plan for r in reviewed], job.duration)
@@ -1054,13 +1063,15 @@ def handle_command(job: Job, cmd: Command, ctx: Context) -> Job:
                 target_source.generator = cmd.generator
             if target_source not in job.sources:
                 job.sources.append(target_source)
-            if target_source.replaces:
+            target_source.untrimmed_path = None
+            generate_source(job, target_source, ctx)
+            if target_source.replaces and target_source.status == "done":
                 # The separated stem stays for comparison; the new generation plays.
+                # A failed generation leaves the original playing.
                 original = job.find_source(target_source.replaces)
                 if original is not None:
                     original.keep = False
                 target_source.keep = True
-            generate_source(job, target_source, ctx)
         elif isinstance(cmd, (Keep, Drop)):
             target.keep = isinstance(cmd, Keep)
         elif isinstance(cmd, SetGain):

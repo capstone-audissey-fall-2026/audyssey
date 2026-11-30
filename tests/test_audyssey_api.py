@@ -125,6 +125,8 @@ class ApiTests(unittest.TestCase):
             "empty": [],
             "beyond the clip": [{"plan": {**plan, "spans": [{"start": 0, "end": 99}]}}],
             "duplicate names": [{"plan": plan}, {"plan": plan}],
+            "duplicate ids": [{"id": "s1", "plan": plan}, {"id": "s1", "plan": {**plan, "name": "other"}}],
+            "generated speech": [{"origin": "generated", "plan": {**plan, "kind": "dialogue"}}],
         }
         for label, sources in cases.items():
             with self.subTest(label):

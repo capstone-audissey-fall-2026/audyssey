@@ -127,9 +127,11 @@ def read(directory: Path) -> list[dict[str, Any]]:
         return []
     calls: dict[str, dict[str, Any]] = {}
     for text in path.read_text().splitlines():
-        if text:
+        try:
             line = json.loads(text)
-            calls[line["id"]] = line
+        except json.JSONDecodeError:
+            continue  # empty, or a line still being written
+        calls[line["id"]] = line
     return list(calls.values())
 
 

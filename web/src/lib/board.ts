@@ -50,6 +50,7 @@ export const TOOL_STEP: Record<string, string> = {
   locate: "ground",
   mask_video: "ground",
   generate: "generate",
+  generate_elevenlabs: "generate",
   score_generation: "score",
   preprocess: "preprocess",
   residual: "residual",
@@ -157,7 +158,7 @@ export function stepStrip(board: Board): { step: string; label: string; status: 
 export function boardLayout(lanesIn: Lane[], job: Job | null): Board {
   const method = job?.method ?? null;
   // Before a start both paths stay possible; after it, the path not taken dims.
-  const separating = !job || (!job.silent && method !== "generate");
+  const separating = !job || (!job.silent && (method !== "generate" || job.sources.some((s) => s.origin === "separated")));
   const generating =
     !job || !method || method === "generate" || job.silent || job.sources.some((s) => s.origin === "generated") || job.steps.some((s) => stepKey(s.key) === "generate");
   const idle = (step: string) => (["generate", "score"].includes(step) && !generating) || (["separate", "judge", "residual"].includes(step) && !separating);

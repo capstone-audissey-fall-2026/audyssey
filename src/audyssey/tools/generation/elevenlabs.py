@@ -17,15 +17,21 @@ from audyssey.settings import Settings
 
 URL = "https://api.elevenlabs.io/v1/sound-generation"
 MIN_S, MAX_S = 0.5, 30.0
+MAX_SPANS = 16  # one paid call per span
+TIMEOUT_S = 60.0
 
 
 def _clip(text: str, seconds: float, out: Path, key: str, timeout: float) -> np.ndarray:
-    response = httpx.post(
-        URL,
-        headers={"xi-api-key": key},
-        json={"text": text, "duration_seconds": min(max(seconds, MIN_S), MAX_S)},
-        timeout=timeout,
-    )
+    try:
+        response = httpx.post(
+            URL,
+            headers={"xi-api-key": key},
+            json={"text": text, "duration_seconds": min(max(seconds, MIN_S), MAX_S)},
+            timeout=timeout,
+        )
+    except httpx.RequestError as exc:
+        # Transport messages can carry the request; name only the error type.
+        raise RuntimeError(f"ElevenLabs request failed: {type(exc).__name__}") from None
     if not response.is_success:
         # The body may echo the request; keep only the status.
         raise RuntimeError(
@@ -46,6 +52,10 @@ def generate(video: Path, plan: SourcePlan, out: Path, seed: int) -> Path:
     samples = round(duration * 48000)
     track = np.zeros(samples, dtype=np.float32)
     spans = plan.spans or [Span(start=0, end=min(duration, MAX_S))]
+    if len(spans) > MAX_SPANS:
+        raise RuntimeError(
+            f"ElevenLabs: at most {MAX_SPANS} spans per source (paid calls)"
+        )
     with TemporaryDirectory() as tmp:
         for i, span in enumerate(spans):
             start, end = (
@@ -59,7 +69,7 @@ def generate(video: Path, plan: SourcePlan, out: Path, seed: int) -> Path:
                 span.end - span.start,
                 Path(tmp) / f"{i}.wav",
                 settings.elevenlabs_api_key,
-                settings.remote_timeout_s,
+                TIMEOUT_S,
             )
             length = min(end - start, len(audio))
             track[start : start + length] = audio[:length]

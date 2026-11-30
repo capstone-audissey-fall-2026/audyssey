@@ -164,7 +164,7 @@ export default function VideoEditor({ job, busy, run, receive }: VideoEditorProp
     });
     applyMix(); // after a failure the engine goes back to the saved mix
     // These rewrite stems (and the residual) under the same file names, so load them again.
-    if (next && commands.some((c) => c.type === "reseparate" || c.type === "generate" || c.type === "add_source")) setReload((n) => n + 1);
+    if (next && commands.some((c) => c.type === "reseparate" || c.type === "generate" || c.type === "add_source" || c.type === "trim")) setReload((n) => n + 1);
     return next;
   };
 
@@ -204,7 +204,7 @@ export default function VideoEditor({ job, busy, run, receive }: VideoEditorProp
       </section>
       <aside className="side">
         {job.state === "review" ? (
-          <ReviewPanel busy={busy} job={job} key={`review-${job.version}`} onSeek={(t) => engine?.seek(t)} receive={receive} run={run} time={time} />
+          <ReviewPanel busy={busy} job={job} key={`review-${job.id}`} onSeek={(t) => engine?.seek(t)} receive={receive} run={run} time={time} />
         ) : draft ? (
           <NewTrackPanel
             disabled={disabled}
