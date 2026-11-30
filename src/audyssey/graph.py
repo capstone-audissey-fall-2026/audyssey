@@ -342,9 +342,10 @@ def process_separation_batch(job: Job, sources: list[Source], ctx: Context) -> N
         # A failed request must not prevent the other sources from being separated.
         # The error stays visible in the log and in the trace record of the batch call.
         logger.warning("SAM Audio batch failed (%s: %s)", type(exc).__name__, exc)
-        if "Timeout" in str(exc):
-            # The server may still be running the batch; single requests would queue
-            # behind it and repeat the work.
+        text = str(exc)
+        if "Timeout" in text or text.endswith((": 502", ": 504", ": 524")):
+            # Client or gateway timeout: the server may still be running the batch, and
+            # single requests would queue behind it and repeat the work.
             for source in sources:
                 source.attempts += 1
                 source.status, source.track_path = "failed", None

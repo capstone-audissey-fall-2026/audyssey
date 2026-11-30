@@ -1331,7 +1331,9 @@ function drawEdge() {
   const open = body.dataset.key === key ? new Set([...body.querySelectorAll("details.call[open]")].map((d) => d.dataset.id)) : new Set();
   body.dataset.key = key;
   body.replaceChildren(...calls.map((c, i) => {
-    const value = carry.output ? c.output : Object.fromEntries(carry.keys.filter((k) => c.inputs?.[k] != null).map((k) => [k, c.inputs[k]]));
+    // A batched separation carries "plans" where a single call carries "plan".
+    const input = (k) => c.inputs?.[k] ?? (k === "plan" ? c.inputs?.plans : null);
+    const value = carry.output ? c.output : Object.fromEntries(carry.keys.filter((k) => input(k) != null).map((k) => [k, input(k)]));
     const shown = carry.output ? renderOutput(c) : carry.keys.length === 1 ? renderValue(value[carry.keys[0]]) : renderValue(value);
     return el("details", { class: "call", open: open.size ? open.has(c.id) : i === 0, "data-id": c.id },
       el("summary", {}, icon("chev"), callTitle(c), el("span", { class: "meta" }, sec(c.seconds))),
@@ -1352,7 +1354,7 @@ function renderCall(c, open) {
   if (c.requests?.length) for (const r of c.requests) d.append(...renderRequest(r));
   else {
     // "out" is where the tool will write, not something it receives.
-    const inputs = Object.fromEntries(Object.entries(c.inputs).filter(([k, v]) => k !== "out" && v !== null));
+    const inputs = Object.fromEntries(Object.entries(c.inputs).filter(([k, v]) => k !== "out" && k !== "outs" && v !== null));
     d.append(el("div", { class: "block" }, el("div", { class: "block-head" }, el("span", { class: "tag in" }, "입력")), renderValue(inputs)));
   }
   if (c.output !== null && c.output !== undefined) d.append(el("div", { class: "block" }, el("div", { class: "block-head" }, el("span", { class: "tag out" }, "출력")), renderOutput(c)));
