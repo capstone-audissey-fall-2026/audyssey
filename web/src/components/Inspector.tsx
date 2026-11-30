@@ -158,7 +158,8 @@ function Request({ r, jobId }: { r: Obj; jobId: string }) {
 function callTitle(c: TraceCall, job: Job): string {
   const id = c.step.includes(":") ? c.step.split(":")[1] : null;
   const plan = c.inputs?.plan as { name?: string } | undefined;
-  return (id && job.sources.find((s) => s.id === id)?.plan.name) || plan?.name || STEP_LABEL[TOOL_STEP[c.tool]] || c.tool;
+  const plans = c.inputs?.plans as { name?: string }[] | undefined;
+  return (id && job.sources.find((s) => s.id === id)?.plan.name) || plan?.name || plans?.map((p) => p.name).join(", ") || STEP_LABEL[TOOL_STEP[c.tool]] || c.tool;
 }
 
 function Call({ call, job, open }: { call: TraceCall; job: Job; open: boolean }) {

@@ -74,8 +74,12 @@ class RemoteTests(unittest.TestCase):
         np.testing.assert_allclose(read_wav(directory / job.outputs.mix_wav), read_wav(directory / job.audio_path), atol=1e-6)
 
     def test_older_separator_falls_back_to_single_requests(self):
-        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_BATCH_SIZE="4"):
+        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_BATCH_SIZE="4"), self.assertLogs(
+            "audyssey.graph", "WARNING"
+        ) as logs:
             job, _, _ = self.analyze()
+        # The stub server has no /separate_batch, so the app falls back on the 404.
+        self.assertIn("failed: 404", logs.output[0])
         self.assertEqual(job.state, "ready", job.error)
         self.assertEqual([source.attempts for source in job.sources], [2, 1, 1])
         self.assertTrue(all(source.filter.passed for source in job.sources))

@@ -33,7 +33,7 @@ def separate_batch(
 ) -> list[Path]:
     if len(plans) != len(outs):
         raise ValueError("expected one output path per source plan")
-    settings = Settings()
+    settings = remote_settings()
     response = post(
         settings.separator_url,
         "/separate_batch",
@@ -43,7 +43,8 @@ def separate_batch(
             "attempt": str(attempt),
         },
         settings.tool_token,
-        settings.remote_timeout_s,
+        # One request does the work of len(plans) separations.
+        settings.remote_timeout_s * len(plans),
     )
     names = [f"{index}.wav" for index in range(len(outs))]
     with ZipFile(BytesIO(response.content)) as archive:

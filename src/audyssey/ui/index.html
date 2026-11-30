@@ -456,7 +456,7 @@ const STEPS = {
 const KIND = { dialogue: "대사", sfx: "효과음", music: "음악", ambience: "환경음" };
 const STATUS = { pending: "대기", running: "진행 중", done: "완료", failed: "실패", skipped: "건너뜀", warning: "확인 필요" };
 const COLORS = ["#7B6FD6", "#E0904A", "#3FA98F", "#4F86E8", "#D4618C", "#8A9A3A"];
-const TOOL_STEP = { plan: "plan", validate_plan: "validate_plan", separate: "separate", judge: "judge", locate: "ground", mask_video: "ground", generate: "generate", score_generation: "score", preprocess: "preprocess", residual: "residual", render: "render" };
+const TOOL_STEP = { plan: "plan", validate_plan: "validate_plan", separate: "separate", separate_batch: "separate", judge: "judge", locate: "ground", mask_video: "ground", generate: "generate", score_generation: "score", preprocess: "preprocess", residual: "residual", render: "render" };
 
 /* ---------- helpers ---------- */
 function el(tag, attrs = {}, ...children) {
@@ -1343,7 +1343,7 @@ function drawEdge() {
 }
 function callTitle(c) {
   const id = c.step.includes(":") ? c.step.split(":")[1] : null;
-  return (id && S.job?.sources.find((s) => s.id === id)?.plan.name) || c.inputs?.plan?.name || STEPS[TOOL_STEP[c.tool]]?.label || c.tool;
+  return (id && S.job?.sources.find((s) => s.id === id)?.plan.name) || c.inputs?.plan?.name || c.inputs?.plans?.map((p) => p.name).join(", ") || STEPS[TOOL_STEP[c.tool]]?.label || c.tool;
 }
 function renderCall(c, open) {
   const d = el("details", { class: "call", open, "data-id": c.id },

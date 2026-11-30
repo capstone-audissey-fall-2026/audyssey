@@ -340,9 +340,28 @@ def process_separation_batch(job: Job, sources: list[Source], ctx: Context) -> N
             raise RuntimeError("unexpected output paths from separation batch")
     except Exception as exc:
         # A failed request must not prevent the other sources from being separated.
-        logger.warning(
-            "SAM Audio batch failed (%s); retrying individually", type(exc).__name__
-        )
+        # The error stays visible in the log and in the trace record of the batch call.
+        logger.warning("SAM Audio batch failed (%s: %s)", type(exc).__name__, exc)
+        if "Timeout" in str(exc):
+            # The server may still be running the batch; single requests would queue
+            # behind it and repeat the work.
+            for source in sources:
+                source.attempts += 1
+                source.status, source.track_path = "failed", None
+                update_step(
+                    job,
+                    ctx,
+                    StepStatus(
+                        key=f"separate:{source.id}",
+                        status="failed",
+                        round=source.attempts,
+                        max_rounds=ctx.settings.max_separation_retries + 1,
+                        message=str(exc),
+                    ),
+                )
+            ctx.store.save(job)
+            return
+        logger.warning("retrying the batch sources individually")
         for source in sources:
             process_source(job, source, ctx)
         return

@@ -107,6 +107,44 @@ class GraphTests(unittest.TestCase):
         self.assertEqual([source.attempts for source in job.sources], [2, 1, 1])
         self.assertTrue(all(source.filter.passed for source in job.sources))
 
+    def test_failed_batch_retries_each_source_individually(self):
+        self.ctx.settings.sam_audio_batch_size = 4
+        separate = self.ctx.tools.separate
+        singles = []
+
+        def batch(mono, plans, outs, attempt):
+            raise RuntimeError("tool server http://tools/separate_batch failed: 404")
+
+        def single(mono, plan, video, out, attempt):
+            singles.append((plan.name, attempt))
+            return separate(mono, plan, video, out, attempt)
+
+        self.ctx.tools = replace(self.ctx.tools, separate=single, separate_batch=batch)
+        with self.assertLogs("audyssey.graph", "WARNING") as logs:
+            job = graph.analyze(self.job, self.ctx)
+        self.assertIn("404", logs.output[0])
+        names = [source.plan.name for source in job.sources]
+        self.assertEqual([name for name, attempt in singles if attempt == 1], names)
+        self.assertTrue(all(source.filter.passed for source in job.sources))
+
+    def test_timed_out_batch_fails_its_sources_without_repeating(self):
+        self.ctx.settings.sam_audio_batch_size = 4
+        singles = []
+
+        def batch(mono, plans, outs, attempt):
+            raise RuntimeError("tool server http://tools/separate_batch failed: ReadTimeout")
+
+        def single(mono, plan, video, out, attempt):
+            singles.append(plan.name)
+            raise AssertionError("must not repeat a timed-out batch")
+
+        self.ctx.tools = replace(self.ctx.tools, separate=single, separate_batch=batch)
+        job = graph.analyze(self.job, self.ctx)
+        self.assertEqual(singles, [])
+        self.assertEqual([source.status for source in job.sources], ["failed"] * 3)
+        messages = [s.message for s in job.steps if s.key.startswith("separate:")]
+        self.assertTrue(all("ReadTimeout" in message for message in messages))
+
     def test_plan_round_limit_warns(self):
         self.ctx.settings.visual_prompt = True
         self.ctx.settings.max_plan_rounds = 1

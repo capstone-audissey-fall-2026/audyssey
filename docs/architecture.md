@@ -192,6 +192,7 @@ POST /api/gpu-tools               {tools_url, token?} → 같은 형식 | 409(�
 ```
 GET  /health                                    인증 없음
 POST /separate  multipart mono, plan, attempt (+ video)     → WAV   video는 시각 힌트를 켰을 때만
+POST /separate_batch  multipart mono, plans, attempt         → ZIP(0.wav…)  real 구현만 제공. 없으면(404) 앱이 /separate로 소스별 분리
 POST /judge     multipart mono, track, plan                  → FilterResult
 POST /locate    multipart video, hint                        → GroundResult
 POST /mask      multipart video, hint                        → MP4
