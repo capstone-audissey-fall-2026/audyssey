@@ -10,8 +10,9 @@ export const STEP_LABEL: Record<string, string> = {
   ground: "Locate",
   separate: "Separate",
   generate: "Generate",
-  judge: "Judge",
-  score: "Score",
+  // The poster's Reviewer: SAJ checks separated tracks, CLAP checks generated ones.
+  judge: "Reviewer",
+  score: "Reviewer",
   residual: "Residual",
   render: "Mix",
 };
