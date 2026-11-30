@@ -143,7 +143,9 @@ def create_app(
         if not lock.acquire(blocking=False):
             raise HTTPException(409, "job is busy")
         try:
-            apply_review(job, sources)
+            apply_review(
+                job, sources, elevenlabs=ctx.tools.generate_elevenlabs is not None
+            )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         finally:

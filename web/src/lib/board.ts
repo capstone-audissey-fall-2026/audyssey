@@ -137,7 +137,7 @@ const PRETTY: Record<string, string> = {
   "internal-model": "Internal",
 };
 const shorten = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
-// The model line has its own row now; 13 characters fit the box at any scale.
+// The model line has its own row now; 14 characters ("Internal model") fit the box at any scale.
 export const modelText = (model: string) => shorten(model, 14);
 const serverName = (lane: Lane) => lane.name.replace(/^vLLM \(.+\)$/, "vLLM").replace(/ \((.+):\d+\)$/, " $1");
 
@@ -161,7 +161,11 @@ export function boardLayout(lanesIn: Lane[], job: Job | null): Board {
   const separating = !job || (!job.silent && (method !== "generate" || job.sources.some((s) => s.origin === "separated")));
   const generating =
     !job || !method || method === "generate" || job.silent || job.sources.some((s) => s.origin === "generated") || job.steps.some((s) => stepKey(s.key) === "generate");
-  const idle = (step: string) => (["generate", "score"].includes(step) && !generating) || (["separate", "judge", "residual"].includes(step) && !separating);
+  // The server refreshes the residual only in separate jobs, even when a reviewed generate job keeps a separated source.
+  const idle = (step: string) =>
+    (["generate", "score"].includes(step) && !generating) ||
+    (["separate", "judge"].includes(step) && !separating) ||
+    (step === "residual" && (!separating || method === "generate"));
   const lanes = (lanesIn.length ? lanesIn : DEFAULT_LANES).filter((l) => l.steps.some((s) => s in COL));
   const row = (step: string) => Math.max(0, lanes.findIndex((l) => l.steps.includes(step)));
   const labelW = 150, colW = 124, nodeW = 108, nodeH = 60, laneH = 76, left = labelW + 18, gap = 4, r = 8;

@@ -39,7 +39,6 @@ export default function ReviewPanel({ job, busy, time, run, receive, onSeek }: R
   const [draft, setDraft] = useState<ReviewedSource[]>(() =>
     job.sources.map((s) => ({ id: s.id, origin: job.silent ? "generated" : s.origin, generator: s.generator ?? "internal", plan: { ...s.plan, spans: s.plan.spans.map((sp) => ({ ...sp })) } })),
   );
-  const [error, setError] = useState<string | null>(null);
   const problem = reviewProblem(draft, job.duration);
 
   const update = (index: number, change: (s: ReviewedSource) => ReviewedSource) => setDraft((d) => d.map((s, i) => (i === index ? change(s) : s)));
@@ -56,14 +55,12 @@ export default function ReviewPanel({ job, busy, time, run, receive, onSeek }: R
       { origin: job.silent ? "generated" : "separated", plan: { name: `source_${d.length + 1}`, kind: "sfx", description: "", spans: [], visual_hint: null } },
     ]);
 
+  // run() shows a failure in the top bar and resolves to undefined.
   const submit = () => {
-    setError(null);
     void run("continue", async () => {
       await savePlan(job.id, draft);
       return continueJob(job.id);
-    })
-      .then((next) => next && receive(next))
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+    }).then((next) => next && receive(next));
   };
 
   return (
@@ -155,12 +152,6 @@ export default function ReviewPanel({ job, busy, time, run, receive, onSeek }: R
         <button className="btn" onClick={addSource} type="button">
           Add source
         </button>
-        {error ? (
-          <div className="err" role="alert">
-            <Icon name="x" />
-            <div>{error}</div>
-          </div>
-        ) : null}
         {problem ? (
           <p className="reason">
             <Icon name="info" />

@@ -176,6 +176,14 @@ class GraphTests(unittest.TestCase):
         trimmed = read_wav(self.directory / source.track_path)
         self.assertTrue(np.all(trimmed[: round(0.2 * 48000)] == 0))
         self.assertTrue(np.all(trimmed[round(0.6 * 48000):] == 0))
+        # Touching spans keep the sound at the shared edge instead of fading through silence.
+        job = graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
+        touching = [Span(start=0.2, end=0.4), Span(start=0.4, end=0.6)]
+        job = graph.handle_command(job, Trim(source_id=source.id, spans=touching), self.ctx)
+        trimmed = read_wav(self.directory / job.find_source(source.id).track_path)
+        original = read_wav(self.directory / full)
+        edge = round(0.4 * 48000)
+        np.testing.assert_allclose(trimmed[edge - 100 : edge + 100], original[edge - 100 : edge + 100], atol=1e-4)
         job = graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
         with self.assertRaisesRegex(ValueError, "not trimmed"):
             graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
@@ -189,12 +197,13 @@ class GraphTests(unittest.TestCase):
             return self.ctx.tools.generate(video, plan, out, seed)
 
         source = next(s for s in self.job.sources if s.plan.kind != "dialogue")
-        # Without a key the generation fails on that source only.
-        job = graph.handle_command(self.job, Generate(source_id=source.id, generator="elevenlabs"), self.ctx)
-        made = next(s for s in job.sources if s.replaces == source.id)
-        self.assertEqual((made.generator, made.status), ("elevenlabs", "failed"))
+        # Without a key the choice is refused before anything changes.
+        before = self.job.model_dump()
+        with self.assertRaisesRegex(ValueError, "ElevenLabs is not configured"):
+            graph.handle_command(self.job, Generate(source_id=source.id, generator="elevenlabs"), self.ctx)
+        self.assertEqual(self.job.model_dump(), before)
         self.ctx.tools = replace(self.ctx.tools, generate_elevenlabs=fake)
-        job = graph.handle_command(job, Generate(source_id=source.id), self.ctx)
+        job = graph.handle_command(self.job, Generate(source_id=source.id, generator="elevenlabs"), self.ctx)
         made = next(s for s in job.sources if s.replaces == source.id)
         self.assertEqual(made.generator, "elevenlabs")
         self.assertEqual(made.status, "done")

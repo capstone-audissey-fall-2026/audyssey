@@ -127,6 +127,9 @@ class ApiTests(unittest.TestCase):
             "duplicate names": [{"plan": plan}, {"plan": plan}],
             "duplicate ids": [{"id": "s1", "plan": plan}, {"id": "s1", "plan": {**plan, "name": "other"}}],
             "generated speech": [{"origin": "generated", "plan": {**plan, "kind": "dialogue"}}],
+            "elevenlabs without a key": [
+                {"origin": "generated", "generator": "elevenlabs", "plan": {**plan, "kind": "sfx"}}
+            ],
         }
         for label, sources in cases.items():
             with self.subTest(label):

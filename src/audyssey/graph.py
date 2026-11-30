@@ -97,12 +97,21 @@ class ReviewedSource(BaseModel):
     generator: Literal["internal", "elevenlabs"] = "internal"
 
 
-def apply_review(job: Job, reviewed: list[ReviewedSource]) -> None:
-    """Replace the planned sources with the user's edited plan (job.state "review")."""
+ELEVENLABS_MISSING = "ElevenLabs is not configured (no API key)"
+
+
+def apply_review(job: Job, reviewed: list[ReviewedSource], *, elevenlabs: bool) -> None:
+    """Replace the planned sources with the user's edited plan (job.state "review").
+
+    elevenlabs says whether an ElevenLabs key is configured."""
     if job.state != "review":
         raise ValueError("job is not waiting for plan review")
     if not reviewed:
         raise ValueError("keep at least one source")
+    if not elevenlabs and any(
+        r.origin == "generated" and r.generator == "elevenlabs" for r in reviewed
+    ):
+        raise ValueError(ELEVENLABS_MISSING)
     names = [r.plan.name.strip() for r in reviewed]
     if not all(names) or any(len(n) > 60 for n in names):
         raise ValueError("source names need 1-60 characters")
@@ -155,10 +164,17 @@ def trim_to_spans(track: Path, spans: list, out: Path, fade_s: float = 0.01) -> 
     audio = read_wav(track)
     gain = np.zeros(len(audio), dtype=np.float32)
     fade = max(1, round(fade_s * 48000))
-    for span in spans:
+    # Touching or overlapping spans become one, so no fade dips to silence between them.
+    merged: list[list[float]] = []
+    for span in sorted(spans, key=lambda s: s.start):
+        if merged and span.start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], span.end)
+        else:
+            merged.append([span.start, span.end])
+    for span_start, span_end in merged:
         start, end = (
-            max(0, round(span.start * 48000)),
-            min(len(audio), round(span.end * 48000)),
+            max(0, round(span_start * 48000)),
+            min(len(audio), round(span_end * 48000)),
         )
         if end <= start:
             continue
@@ -224,7 +240,7 @@ def generate_source(job: Job, source: Source, ctx: Context) -> None:
             generate = ctx.tools.generate
             if source.generator == "elevenlabs":
                 if ctx.tools.generate_elevenlabs is None:
-                    raise RuntimeError("ElevenLabs is not configured (no API key)")
+                    raise RuntimeError(ELEVENLABS_MISSING)
                 generate = ctx.tools.generate_elevenlabs
             path = generate(
                 directory / job.video_path,
@@ -1007,6 +1023,12 @@ def check_command(job: Job, cmd: Command) -> None:
 
 def handle_command(job: Job, cmd: Command, ctx: Context) -> Job:
     check_command(job, cmd)
+    if (
+        isinstance(cmd, (Generate, AddSource))
+        and cmd.generator == "elevenlabs"
+        and ctx.tools.generate_elevenlabs is None
+    ):
+        raise ValueError(ELEVENLABS_MISSING)
     directory = ctx.store.dir(job.id)
     ctx = replace(ctx, tools=trace.wrap_tools(ctx.tools, directory, ctx.settings))
     if isinstance(cmd, Render):
