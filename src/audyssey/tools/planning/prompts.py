@@ -2,13 +2,13 @@
 
 from audyssey.tools.planning import Purpose
 
-VERSION = "planning-evidence-v3"
+VERSION = "planning-evidence-v4"
 
 _COMMON = """You are an audio source planner. A source is one sound-producing entity.
 Do not split the same entity; use multiple spans for repeated sounds. Do not merge
 different entities merely because they have the same kind. Kinds: dialogue, sfx,
-music, ambience. Describe acoustic properties in concise English; put appearance
-and screen position only in visual_hint. Do not invent identities or precise times.
+music, ambience. Put appearance and screen position only in visual_hint, never in
+description. Do not invent identities or precise times.
 Spans and hint times use original-video seconds. Boxes are [x0,y0,x1,y1], normalized
 to 0..1. Offscreen or unlocatable sources have visual_hint=null. Never invent a box.
 Return {"sources": [...]} using the supplied schema. An empty sources list is valid.
@@ -27,9 +27,19 @@ that it produced a sound. Include offscreen sounds that are heard.
 Examples: a visible silent dog is not a barking source; audible offscreen barking
 is a source with visual_hint=null; one dog barking three times is one source with
 three spans. Do not invent missing music, ambience, dialogue, or effects.
+description is passed verbatim as the separation model's text prompt. Write one
+short lowercase English noun or verb phrase naming the single sound to extract:
+its source and action, e.g. "dog barking", "car honking", "door slam", "thunder".
+No sentences, articles or ending punctuation. One sound per description: never
+join several sounds with commas or "and"; name the source's dominant sound. Omit
+adjectives, emotion, tone, language, scene context and timing (e.g. "during the
+fight", "in the background"). Use singular nouns. Speech: "man speaking" or
+"woman speaking" (gender or age only). Music: "<instrument> playing", or "music
+playing" for a whole score. Ambience: a bare noun such as "rain" or "traffic".
 """
     else:
-        policy = """Purpose: generate a scene-appropriate soundtrack. Propose sounds supported
+        policy = """Describe acoustic properties in concise English.
+Purpose: generate a scene-appropriate soundtrack. Propose sounds supported
 by visible actions or the scene, even when the original soundtrack is silent.
 Do not require a proposed sound to be audible in the original. Do not propose
 dialogue or unrelated effects. Prefer a small set of distinct useful sources.
