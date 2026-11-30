@@ -60,6 +60,20 @@ class GpuToolsTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/gpu-tools").json(), expected)
         self.assertEqual(self.separate_call(), ("http://gpu:8700/separate", {"Authorization": "Bearer tok"}))
 
+    def test_batch_uses_the_gpu_url_and_token_from_the_app(self):
+        from audyssey.tools.separation import BatchSeparationUnavailable
+
+        self.save("http://gpu:8700/", "tok")
+        with patch("audyssey.tools.remote.httpx.post", return_value=httpx.Response(404)) as post:
+            with self.assertRaises(BatchSeparationUnavailable):
+                self.app.state.ctx.tools.separate_batch(
+                    self.root / "m.wav", [PLAN, PLAN],
+                    [self.root / "a.wav", self.root / "b.wav"], 1,
+                )
+
+        self.assertEqual(str(post.call_args.args[0]), "http://gpu:8700/separate_batch")
+        self.assertEqual(post.call_args.kwargs["headers"], {"Authorization": "Bearer tok"})
+
     def test_token_never_appears_in_responses(self):
         for response in [self.save("http://gpu:8700", "secret-token"), self.client.get("/api/gpu-tools"), self.client.get("/api/system")]:
             self.assertNotIn("secret-token", response.text)

@@ -57,7 +57,7 @@ uv run audyssey serve                 # http://127.0.0.1:8600 에서 samples/sam
 | 필터링 | `AUDYSSEY_SAM_AUDIO_JUDGE_MODEL` | `facebook/sam-audio-judge`의 `sam_audio` revision 전체, `main` revision의 JSON(설정·토크나이저, 약 2MB) |
 | 그라운딩 | `AUDYSSEY_SAM3_MODEL` | `facebook/sam3.1`의 `config.json`, `sam3.1_multiplex.pt` |
 | 생성 | `AUDYSSEY_GEN_BASE_MODEL` / `AUDYSSEY_GEN_MODEL` | 공개 베이스 3개 + 내부 모델 2개, DFN5B CLIP·flan-t5·BigVGAN·CLAP·roberta-base |
-| 후보 고르기 (선택) | 후보 2개 이상 | `lukewys/laion_clap`의 `630k-best.pt`, `roberta-base`, `bert-base-uncased`, `facebook/bart-base` |
+| 후보 고르기 | 후보 2개 이상 (기본 8개) | `lukewys/laion_clap`의 `630k-best.pt`, `roberta-base`, `bert-base-uncased`, `facebook/bart-base` |
 | 플래너 (선택) | `AUDYSSEY_VLLM_MODEL` | `Qwen/Qwen2.5-VL-3B-Instruct` |
 
 - 승인을 기다리는 동안에는 비공식 미러 `mrfakename/sam-audio-large-tv`, `mrfakename/sam-audio-judge`를 모델 ID로 쓸 수 있습니다. 미러도 사용 권한을 확인해야 하고, 미러 Judge는 `sam_audio` 브랜치의 `checkpoint.pt`가 캐시에 있어야 합니다.
@@ -242,6 +242,8 @@ AUDYSSEY_SEPARATOR=remote AUDYSSEY_SEPARATOR_URL=http://127.0.0.1:8700 uv run au
 
 ## 플래너 연결
 
+시연용 `.env.example`은 공식 Gemini SDK로 `gemini-3.5-flash`에 영상과 오디오를 전달합니다. OpenRouter에서 전환할 때 기존 `AUDYSSEY_PLANNER_API_KEY` 값을 제거하고 배포 환경에 `GOOGLE_API_KEY`를 설정합니다. 별도 Router가 기존 플래너 설정을 상속하고 있었다면 Router의 연결 설정을 따로 지정합니다.
+
 플래너 real(`planning/real.py`)은 영상 전체를 보고 소스 목록을 만들고, 검증기(`validate_plan`)는 소스마다 그 소스의 구간만 보고 `present: true/false`를 판정합니다. 입력은 두 가지입니다.
 
 - `frames`(기본): `AUDYSSEY_PLANNER_FPS`로 JPEG를 뽑아 보냅니다(최대 `AUDYSSEY_PLANNER_MAX_FRAMES`장, 넘으면 실제 fps가 낮아짐). 오디오는 보내지 않습니다.
@@ -359,7 +361,10 @@ real 분리 검수는 오디오를 듣는 검수기(오디오를 지원하는 �
 | `AUDYSSEY_SAM_AUDIO_MODEL` | `facebook/sam-audio-large-tv` | 분리 모델 |
 | `AUDYSSEY_SAM_AUDIO_JUDGE_MODEL` | `facebook/sam-audio-judge` | Judge 모델. 필터링과 후보 고르기에 씀 |
 | `AUDYSSEY_SAM_AUDIO_DEVICE` | `cuda` | 분리와 Judge를 돌릴 장치 |
-| `AUDYSSEY_SAM_AUDIO_RERANKING_CANDIDATES` | `1` | 분리 후보 수. 2 이상이면 그 수만큼 후보를 만들고 CLAP×5 + Judge×1 점수로 하나를 고름 |
+| `AUDYSSEY_SAM_AUDIO_RERANKING_CANDIDATES` | `8` | 분리 후보 수. 2 이상이면 그 수만큼 후보를 만들고 CLAP×5 + Judge×1 점수로 하나를 고름 |
+| `AUDYSSEY_SAM_AUDIO_CROP_PADDING_S` | `0.7` | 시각 마스크가 없는 소스의 스팬 양쪽 crop 여백(초, 0–5) |
+| `AUDYSSEY_SAM_AUDIO_BATCH_SIZE` | `2` | crop을 처리하는 GPU 배치 크기(1–32). 원격 분리에서는 앱과 분리 서버에 모두 설정 |
+| `AUDYSSEY_SAM_AUDIO_ALLOW_TF32` | `false` | 도구 서버 배포에서 SAM Audio CUDA FP32 행렬곱에 TF32 허용 |
 | `AUDYSSEY_SAM_AUDIO_CLAP_CHECKPOINT` | 빈 값 | 후보 고르기용 CLAP 파일. 비우면 캐시의 `lukewys/laion_clap` 630k-best |
 | `AUDYSSEY_SAM_AUDIO_IMAGEBIND_CHECKPOINT` | 빈 값 | 시각 힌트 소스의 후보 고르기용 ImageBind 파일. 비우면 쓰지 않음. Compose에서는 파일을 separation 컨테이너에 따로 마운트해야 함 |
 | `AUDYSSEY_SAM_AUDIO_PREDICT_SPANS` | `false` | 구간이 없을 때 모델이 구간을 예측 (span predictor를 GPU에 추가로 올림) |
