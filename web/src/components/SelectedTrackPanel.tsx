@@ -117,14 +117,20 @@ export default function SelectedTrackPanel({ row, job, pendingSpans, disabled, e
             </span>
           ) : null}
           {hasAudio && (row.spans.length > 0 || trimmed) ? (
+            // With unsent span edits, trim keeps exactly the edited spans (delete the ones to drop).
             <button
               className="btn sm"
-              disabled={disabled !== null || pendingSpans !== null}
-              onClick={() => onAction(trimmed ? "Restoring the full track" : "Trimming to spans", [{ type: "trim", source_id: row.id, undo: trimmed }])}
-              title={trimmed ? "Bring back the audio outside the spans" : "Mute the track outside its spans"}
+              disabled={disabled !== null || (pendingSpans !== null && pendingSpans.length === 0)}
+              onClick={() =>
+                onAction(
+                  pendingSpans ? "Trimming to the edited spans" : trimmed ? "Restoring the full track" : "Trimming to spans",
+                  [pendingSpans ? { type: "trim", source_id: row.id, spans: pendingSpans } : { type: "trim", source_id: row.id, undo: trimmed }],
+                )
+              }
+              title={pendingSpans ? "Keep only the edited spans" : trimmed ? "Bring back the audio outside the spans" : "Mute the track outside its spans"}
               type="button"
             >
-              {trimmed ? "Undo trim" : "Trim to spans"}
+              {pendingSpans ? "Trim to edited spans" : trimmed ? "Undo trim" : "Trim to spans"}
             </button>
           ) : null}
         </div>

@@ -166,6 +166,9 @@ class Trim(Model):
     type: Literal["trim"] = "trim"
     source_id: str
     undo: bool = False
+    # Spans to keep (e.g. edited on the timeline); they become the source's spans.
+    # None keeps the planned spans.
+    spans: list[Span] | None = None
 
 
 class Generate(Model):

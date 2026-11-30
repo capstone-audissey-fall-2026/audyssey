@@ -229,7 +229,7 @@ export default function VideoEditor({ job, busy, run, receive }: VideoEditorProp
             onAction={(label, commands) => {
               void exec(label, commands).then((next) => {
                 if (!next) return;
-                for (const c of commands) if (c.type === "reseparate") pending.discard(c.source_id);
+                for (const c of commands) if (c.type === "reseparate" || c.type === "trim") pending.discard(c.source_id);
                 bump();
               });
             }}

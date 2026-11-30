@@ -83,7 +83,7 @@ export type Command =
   | { type: "set_gain"; source_id: string; gain: number }
   | { type: "set_pitch"; source_id: string; semitones: number }
   | { type: "reseparate"; source_id: string; description?: string | null; spans?: Span[] | null }
-  | { type: "trim"; source_id: string; undo?: boolean }
+  | { type: "trim"; source_id: string; undo?: boolean; spans?: Span[] | null }
   | { type: "generate"; source_id: string; description?: string | null }
   | { type: "add_source"; plan: SourcePlan; method: Method }
   | { type: "render"; include_residual_stem: boolean };

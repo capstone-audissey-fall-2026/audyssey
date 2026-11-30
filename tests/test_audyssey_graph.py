@@ -166,6 +166,15 @@ class GraphTests(unittest.TestCase):
         job = graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
         source = job.find_source(source.id)
         self.assertEqual((source.track_path, source.untrimmed_path), (full, None))
+        # Keep only chosen (edited) spans: they replace the plan's spans.
+        keep = [Span(start=0.2, end=0.6)]
+        job = graph.handle_command(job, Trim(source_id=source.id, spans=keep), self.ctx)
+        source = job.find_source(source.id)
+        self.assertEqual(source.plan.spans, keep)
+        trimmed = read_wav(self.directory / source.track_path)
+        self.assertTrue(np.all(trimmed[: round(0.2 * 48000)] == 0))
+        self.assertTrue(np.all(trimmed[round(0.6 * 48000):] == 0))
+        job = graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
         with self.assertRaisesRegex(ValueError, "not trimmed"):
             graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
 

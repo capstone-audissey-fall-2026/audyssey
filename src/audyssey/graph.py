@@ -951,8 +951,15 @@ def check_command(job: Job, cmd: Command) -> None:
                 raise ValueError("residual cannot be trimmed")
             if not source.track_path:
                 raise ValueError("the source has no track yet")
-            if not cmd.undo and not source.plan.spans:
+            if not cmd.undo and not (
+                cmd.spans if cmd.spans is not None else source.plan.spans
+            ):
                 raise ValueError("the source has no spans to trim to")
+            if cmd.spans is not None:
+                plan = source.plan.model_copy(update={"spans": cmd.spans})
+                _, issues = check_plans([plan], job.duration)
+                if issues:
+                    raise ValueError("; ".join(i.message for i in issues))
             if cmd.undo and not source.untrimmed_path:
                 raise ValueError("the track is not trimmed")
         elif isinstance(cmd, Reseparate):
@@ -1041,6 +1048,8 @@ def handle_command(job: Job, cmd: Command, ctx: Context) -> Job:
             if cmd.undo:
                 source.track_path, source.untrimmed_path = source.untrimmed_path, None
             else:
+                if cmd.spans is not None:
+                    source.plan = source.plan.model_copy(update={"spans": cmd.spans})
                 full = source.untrimmed_path or source.track_path
                 directory = ctx.store.dir(job.id)
                 out = directory / f"tracks/{source.id}.trimmed.wav"
