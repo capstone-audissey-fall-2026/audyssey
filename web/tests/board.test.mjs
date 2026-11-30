@@ -46,6 +46,11 @@ test("boardLayout puts each step on the lane of its server; the path not taken i
   assert.equal(gnode("separate").idle, true);
   assert.equal(gnode("judge").idle, true);
   assert.equal(gnode("residual").idle, true);
+  // A reviewed generate job may keep a separated source; the server still skips the residual.
+  const mixed = boardLayout(lanes, job({ method: "generate", sources: [source("s1"), source("s2", { origin: "generated" })] }));
+  const mnode = (step) => mixed.nodes.find((n) => n.step === step);
+  assert.equal(mnode("separate").idle, false);
+  assert.equal(mnode("residual").idle, true);
   // Before a start both paths are possible.
   const fresh = boardLayout(lanes, job({ state: "new", method: null }));
   assert.ok(fresh.nodes.every((n) => !n.idle));
@@ -71,12 +76,13 @@ test("edges carry video, audio and text; a retry loop shows only while it runs",
   assert.match(edge.d, /^M /);
 });
 
-test("modelText caps the model at 13 characters; nodes are 108 wide, 60 tall, lanes 76", async (context) => {
+test("modelText caps the model at 14 characters; nodes are 108 wide, 60 tall, lanes 76", async (context) => {
   const { boardLayout, modelText } = await (await ssr(context)).ssrLoadModule("/src/lib/board.ts");
-  assert.equal(modelText("sam-audio-large-tv"), "sam-audio-la…");
-  assert.equal(modelText("sam-audio-large-tv").length, 13);
+  assert.equal(modelText("sam-audio-large-tv"), "sam-audio-lar…");
+  assert.equal(modelText("sam-audio-large-tv").length, 14);
+  assert.equal(modelText("Internal model"), "Internal model");
   assert.equal(modelText("ffmpeg"), "ffmpeg");
-  assert.equal(modelText("Qwen3-VL-8B-Instruct").length, 13);
+  assert.equal(modelText("Qwen3-VL-8B-Instruct").length, 14);
   const board = boardLayout(lanes, null);
   assert.equal(board.nodeW, 108);
   assert.equal(board.nodeH, 60);
@@ -94,7 +100,7 @@ test("PipelineBoard draws the steps as buttons and opens while the job runs", as
   const props = { lanes, step: null, edge: null, onStep() {}, onEdge() {} };
   const running = renderToStaticMarkup(createElement(PipelineBoard, { ...props, job: job({ state: "running", steps: [step("plan", "running")] }) }));
   assert.match(running, /<svg[^>]*class="flow"|<svg[^>]*id="board"/);
-  assert.match(running, /role="button"[^>]*aria-label="Plan, [^"]*Running"/);
+  assert.match(running, /role="button"[^>]*aria-label="Planner, [^"]*Running"/);
   assert.match(running, /aria-expanded="true"/);
   const round2 = renderToStaticMarkup(createElement(PipelineBoard, { ...props, job: job({ state: "running", steps: [step("plan", "running", { round: 2, max_rounds: 3 })] }) }));
   const plan = (await (await ssr(context)).ssrLoadModule("/src/lib/board.ts")).boardLayout(lanes, null).nodes.find((n) => n.step === "plan");
@@ -134,14 +140,14 @@ test("stepStrip lists the live steps in column order with the node status and co
   const steps = [step("plan", "done"), ...sources.map((s) => step(`separate:${s.id}`, "done"))];
   const separated = job({ method: "separate", sources, steps });
   const strip = stepStrip(boardLayout(lanes, separated));
-  assert.deepEqual(strip.map((s) => s.label), ["Prepare", "Plan", "Check", "Separate", "Judge", "Residual", "Mix"]);
+  assert.deepEqual(strip.map((s) => s.label), ["Prepare", "Planner", "Validator", "Separator", "Reviewer", "Residual", "Mixer"]);
   assert.deepEqual(strip.map((s) => s.step), ["preprocess", "plan", "validate_plan", "separate", "judge", "residual", "render"]);
   const sep = strip.find((s) => s.step === "separate");
   assert.equal(sep.sub, "4/4");
   assert.equal(sep.status, nodeState(separated, "separate").status);
 
   const silent = stepStrip(boardLayout(lanes, job({ silent: true, method: "generate", sources: [source("g1", { origin: "generated" })] })));
-  assert.deepEqual(silent.map((s) => s.label), ["Prepare", "Plan", "Check", "Generate", "Score", "Mix"]);
+  assert.deepEqual(silent.map((s) => s.label), ["Prepare", "Planner", "Validator", "Generator", "Reviewer", "Mixer"]);
   // Before a method is chosen only the dimmed-by-nothing steps remain, i.e. all of them.
   assert.equal(stepStrip(boardLayout(lanes, job({ state: "new", method: null }))).length, 9);
 });
@@ -153,7 +159,7 @@ test("the collapsed PipelineBoard shows the step strip; an open one does not", a
   const steps = [step("separate:s1", "done"), step("separate:s2", "running")];
   const ready = renderToStaticMarkup(createElement(PipelineBoard, { ...props, job: job({ state: "ready", sources, steps }) }));
   assert.match(ready, /<ol class="step-strip">/);
-  assert.match(ready, /<button[^>]*aria-label="Separate: Running, 1\/2"/);
+  assert.match(ready, /<button[^>]*aria-label="Separator: Running, 1\/2"/);
   assert.match(ready, /Pipeline<\/button><ol class="step-strip">/); // after the toggle
   const running = renderToStaticMarkup(createElement(PipelineBoard, { ...props, job: job({ state: "running", sources, steps }) }));
   assert.doesNotMatch(running, /step-strip/);

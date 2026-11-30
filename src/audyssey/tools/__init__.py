@@ -30,6 +30,8 @@ class Tools:
     separate_batch: (
         Callable[[Path, list[SourcePlan], list[Path], int], list[Path]] | None
     ) = None
+    # ElevenLabs text-to-sound-effects; None when no API key is set.
+    generate_elevenlabs: Callable[[Path, SourcePlan, Path, int], Path] | None = None
 
 
 def judge_verdict(result: FilterResult, threshold: float) -> FilterResult:
@@ -120,4 +122,13 @@ def load_tools(settings: Settings) -> Tools:
         )
         if separate_batch is not None
         else None,
+        _elevenlabs() if settings.elevenlabs_api_key else None,
+    )
+
+
+def _elevenlabs() -> Callable[[Path, SourcePlan, Path, int], Path]:
+    from audyssey.tools.generation import elevenlabs
+
+    return wraps(elevenlabs.generate)(
+        traceable(run_type="tool", name="generate_elevenlabs")(elevenlabs.generate)
     )

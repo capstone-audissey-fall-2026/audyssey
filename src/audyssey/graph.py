@@ -1,5 +1,7 @@
 import json
 import logging
+
+import numpy as np
 from collections.abc import Callable
 from functools import wraps
 from pathlib import Path
@@ -23,12 +25,22 @@ from audyssey.contracts import (
     Render,
     Reseparate,
     SetGain,
+    Rename,
     SetPitch,
+    Trim,
     Source,
     SourcePlan,
     StepStatus,
 )
-from audyssey.media import compute_peaks, extract_audio, is_silent, probe, write_silence
+from audyssey.media import (
+    compute_peaks,
+    extract_audio,
+    is_silent,
+    probe,
+    read_wav,
+    write_silence,
+    write_wav,
+)
 from audyssey.settings import Settings
 from audyssey.store import JobStore
 from audyssey.tools import Tools, load_tools
@@ -74,6 +86,105 @@ def check_plans(
                 )
             )
     return list(merged.values()), issues
+
+
+class ReviewedSource(BaseModel):
+    """One source in the plan the user confirms before separation continues."""
+
+    id: str | None = None
+    plan: SourcePlan
+    origin: Literal["separated", "generated"] = "separated"
+    generator: Literal["internal", "elevenlabs"] = "internal"
+
+
+ELEVENLABS_MISSING = "ElevenLabs is not configured (no API key)"
+
+
+def apply_review(job: Job, reviewed: list[ReviewedSource], *, elevenlabs: bool) -> None:
+    """Replace the planned sources with the user's edited plan (job.state "review").
+
+    elevenlabs says whether an ElevenLabs key is configured."""
+    if job.state != "review":
+        raise ValueError("job is not waiting for plan review")
+    if not reviewed:
+        raise ValueError("keep at least one source")
+    if not elevenlabs and any(
+        r.origin == "generated" and r.generator == "elevenlabs" for r in reviewed
+    ):
+        raise ValueError(ELEVENLABS_MISSING)
+    names = [r.plan.name.strip() for r in reviewed]
+    if not all(names) or any(len(n) > 60 for n in names):
+        raise ValueError("source names need 1-60 characters")
+    if len(set(names)) != len(names):
+        raise ValueError("source names must be unique")
+    ids = [r.id for r in reviewed if r.id]
+    if len(set(ids)) != len(ids):
+        raise ValueError("a source appears twice")
+    if any(r.origin == "generated" and r.plan.kind == "dialogue" for r in reviewed):
+        raise ValueError("dialogue is not generated")
+    if any(len(r.plan.spans) > 32 for r in reviewed):
+        raise ValueError("at most 32 spans per source")
+    if job.silent and any(r.origin == "separated" for r in reviewed):
+        raise ValueError("silent videos only support generation")
+    _, issues = check_plans([r.plan for r in reviewed], job.duration)
+    if issues:
+        raise ValueError("; ".join(f"{i.source_name}: {i.message}" for i in issues))
+    existing = {s.id: s for s in job.sources}
+    used = [int(s.id[1:]) for s in job.sources if s.id[1:].isdigit()]
+    number = max(used, default=0)
+    sources = []
+    for r in reviewed:
+        if r.id in existing:
+            source = existing[r.id].model_copy(
+                update={
+                    "plan": r.plan,
+                    "origin": r.origin,
+                    "generator": r.generator,
+                    "replaces": None,
+                }
+            )
+        else:
+            number += 1
+            source = Source(
+                id=f"s{number}", plan=r.plan, origin=r.origin, generator=r.generator
+            )
+        source.status, source.attempts = "pending", 0
+        source.track_path, source.filter, source.untrimmed_path = None, None, None
+        sources.append(source)
+    job.sources = sources
+    # The user has reviewed every source, so earlier validator objections no longer
+    # block it.
+    job.plan_issues = []
+    keep = {f"{k}:{s.id}" for s in sources for k in ("separate", "generate")}
+    job.steps = [s for s in job.steps if ":" not in s.key or s.key in keep]
+
+
+def trim_to_spans(track: Path, spans: list, out: Path, fade_s: float = 0.01) -> Path:
+    """Copy of the track that is silent outside the spans, with short fades at the edges."""
+    audio = read_wav(track)
+    gain = np.zeros(len(audio), dtype=np.float32)
+    fade = max(1, round(fade_s * 48000))
+    # Touching or overlapping spans become one, so no fade dips to silence between them.
+    merged: list[list[float]] = []
+    for span in sorted(spans, key=lambda s: s.start):
+        if merged and span.start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], span.end)
+        else:
+            merged.append([span.start, span.end])
+    for span_start, span_end in merged:
+        start, end = (
+            max(0, round(span_start * 48000)),
+            min(len(audio), round(span_end * 48000)),
+        )
+        if end <= start:
+            continue
+        window = np.ones(end - start, dtype=np.float32)
+        n = min(fade, (end - start) // 2)
+        if n:
+            ramp = np.linspace(0, 1, n, dtype=np.float32)
+            window[:n], window[-n:] = ramp, ramp[::-1]
+        gain[start:end] = np.maximum(gain[start:end], window)
+    return write_wav(out, audio * gain[:, None])
 
 
 def update_step(job: Job, ctx: Context, step: StepStatus) -> None:
@@ -126,7 +237,12 @@ def generate_source(job: Job, source: Source, ctx: Context) -> None:
             )
             out = directory / f"tracks/{source.id}.attempt{source.attempts}.wav"
             attempts.append(out)
-            path = ctx.tools.generate(
+            generate = ctx.tools.generate
+            if source.generator == "elevenlabs":
+                if ctx.tools.generate_elevenlabs is None:
+                    raise RuntimeError(ELEVENLABS_MISSING)
+                generate = ctx.tools.generate_elevenlabs
+            path = generate(
                 directory / job.video_path,
                 source.plan,
                 out,
@@ -379,11 +495,17 @@ class AnalysisInput(BaseModel):
     job_id: str = ""
     job: Job | None = None
     method: Literal["separate", "generate"] | None = "separate"
+    # Stop after validation so the user can edit the plan (job.state "review").
+    review: bool = False
+    # Continue a reviewed job: skip planning and run the user's plan as is.
+    resume: bool = False
 
 
 class AnalysisState(BaseModel):
     job: Job
     method: Literal["separate", "generate"] | None = "separate"
+    review: bool = False
+    resume: bool = False
     issues: list[PlanIssue] = Field(default_factory=list)
     round: int = 0
     accepted: list[str] = Field(default_factory=list)
@@ -435,6 +557,8 @@ def build_graph(
         return {
             "job": job,
             "method": state.method,
+            "review": state.review,
+            "resume": state.resume,
             "issues": [],
             "round": 0,
             "accepted": [],
@@ -675,6 +799,13 @@ def build_graph(
         refresh_residual(state.job, context)
         return {"job": state.job}
 
+    def pause(state: AnalysisState) -> dict:
+        on_finish()
+        job = state.job
+        job.state = "review"
+        context.store.save(job)
+        return {"job": job}
+
     def finish(state: AnalysisState) -> dict:
         on_finish()
         job = state.job
@@ -710,13 +841,18 @@ def build_graph(
     ]:
         builder.add_node(name, guarded(name, node))
     builder.add_node("finish", finish)
+    builder.add_node("pause", pause)
     builder.add_edge(START, "prepare")
     builder.add_conditional_edges(
         "prepare",
         lambda state: (
-            "preprocess" if state.method is None or not state.job.audio_path else "plan"
+            "separate"
+            if state.resume
+            else "preprocess"
+            if state.method is None or not state.job.audio_path
+            else "plan"
         ),
-        ["preprocess", "plan"],
+        ["preprocess", "plan", "separate"],
     )
     builder.add_conditional_edges(
         "preprocess",
@@ -730,10 +866,13 @@ def build_graph(
             "plan"
             if any(i.kind not in INFO_KINDS for i in state.issues)
             and state.round < context.settings.max_plan_rounds
+            else "pause"
+            if state.review
             else "separate"
         ),
-        ["plan", "separate"],
+        ["plan", "separate", "pause"],
     )
+    builder.add_edge("pause", END)
     builder.add_edge("separate", "residual")
     builder.add_edge("residual", "finish")
     builder.add_edge("finish", END)
@@ -747,6 +886,9 @@ def analyze(
     ctx: Context,
     on_finish: Callable[[], None] = lambda: None,
     method: Literal["separate", "generate"] | None = "separate",
+    *,
+    review: bool = False,
+    resume: bool = False,
 ) -> Job:
     """Run the shared graph and release the API lock before publishing completion."""
     finished = False
@@ -759,7 +901,7 @@ def analyze(
 
     try:
         build_graph(ctx, on_finish=finish).invoke(
-            {"job": job, "method": method},
+            {"job": job, "method": method, "review": review, "resume": resume},
         )
     except Exception as exc:
         error = str(exc)
@@ -813,6 +955,10 @@ def reseparation_plan(source: Source, cmd: Reseparate) -> SourcePlan:
 
 def check_command(job: Job, cmd: Command) -> None:
     """Raise KeyError or ValueError if cmd is invalid; never mutates job."""
+    if job.state == "review" and isinstance(
+        cmd, (Reseparate, Generate, AddSource, Render)
+    ):
+        raise ValueError("finish the plan review first")
     if isinstance(cmd, AddSource):
         if job.silent and cmd.method == "separate":
             raise ValueError("silent videos only support generation")
@@ -839,6 +985,30 @@ def check_command(job: Job, cmd: Command) -> None:
         elif isinstance(cmd, SetPitch):
             if source is None:
                 raise ValueError("residual does not support pitch")
+        elif isinstance(cmd, Rename):
+            if source is None:
+                raise ValueError("residual cannot be renamed")
+            name = cmd.name.strip()
+            if not name:
+                raise ValueError("name must not be empty")
+            if any(s.plan.name == name for s in job.sources if s.id != source.id):
+                raise ValueError("another source already has this name")
+        elif isinstance(cmd, Trim):
+            if source is None:
+                raise ValueError("residual cannot be trimmed")
+            if not source.track_path:
+                raise ValueError("the source has no track yet")
+            if not cmd.undo and not (
+                cmd.spans if cmd.spans is not None else source.plan.spans
+            ):
+                raise ValueError("the source has no spans to trim to")
+            if cmd.spans is not None:
+                plan = source.plan.model_copy(update={"spans": cmd.spans})
+                _, issues = check_plans([plan], job.duration)
+                if issues:
+                    raise ValueError("; ".join(i.message for i in issues))
+            if cmd.undo and not source.untrimmed_path:
+                raise ValueError("the track is not trimmed")
         elif isinstance(cmd, Reseparate):
             if source is None:
                 raise ValueError("residual cannot be reseparated")
@@ -853,6 +1023,12 @@ def check_command(job: Job, cmd: Command) -> None:
 
 def handle_command(job: Job, cmd: Command, ctx: Context) -> Job:
     check_command(job, cmd)
+    if (
+        isinstance(cmd, (Generate, AddSource))
+        and cmd.generator == "elevenlabs"
+        and ctx.tools.generate_elevenlabs is None
+    ):
+        raise ValueError(ELEVENLABS_MISSING)
     directory = ctx.store.dir(job.id)
     ctx = replace(ctx, tools=trace.wrap_tools(ctx.tools, directory, ctx.settings))
     if isinstance(cmd, Render):
@@ -891,6 +1067,7 @@ def handle_command(job: Job, cmd: Command, ctx: Context) -> Job:
             id=f"s{number}",
             plan=plans[0],
             origin="generated" if cmd.method == "generate" else "separated",
+            generator=cmd.generator,
         )
         job.sources.append(source)
         process_source(job, source, ctx)
@@ -904,15 +1081,19 @@ def handle_command(job: Job, cmd: Command, ctx: Context) -> Job:
             assert source is not None
             target_source, plan = generation_plan(job, source, cmd.description)
             target_source.plan = plan
+            if cmd.generator is not None:
+                target_source.generator = cmd.generator
             if target_source not in job.sources:
                 job.sources.append(target_source)
-            if target_source.replaces:
+            target_source.untrimmed_path = None
+            generate_source(job, target_source, ctx)
+            if target_source.replaces and target_source.status == "done":
                 # The separated stem stays for comparison; the new generation plays.
+                # A failed generation leaves the original playing.
                 original = job.find_source(target_source.replaces)
                 if original is not None:
                     original.keep = False
                 target_source.keep = True
-            generate_source(job, target_source, ctx)
         elif isinstance(cmd, (Keep, Drop)):
             target.keep = isinstance(cmd, Keep)
         elif isinstance(cmd, SetGain):
@@ -920,8 +1101,27 @@ def handle_command(job: Job, cmd: Command, ctx: Context) -> Job:
         elif isinstance(cmd, SetPitch):
             assert source is not None
             source.pitch_semitones = cmd.semitones
+        elif isinstance(cmd, Rename):
+            assert source is not None
+            source.plan = source.plan.model_copy(update={"name": cmd.name.strip()})
+        elif isinstance(cmd, Trim):
+            assert source is not None and source.track_path is not None
+            if cmd.undo:
+                source.track_path, source.untrimmed_path = source.untrimmed_path, None
+            else:
+                if cmd.spans is not None:
+                    source.plan = source.plan.model_copy(update={"spans": cmd.spans})
+                full = source.untrimmed_path or source.track_path
+                directory = ctx.store.dir(job.id)
+                out = directory / f"tracks/{source.id}.trimmed.wav"
+                trim_to_spans(directory / full, source.plan.spans, out)
+                source.untrimmed_path = full
+                source.track_path = out.relative_to(directory).as_posix()
+            if source.origin == "separated":
+                refresh_residual(job, ctx)
         elif isinstance(cmd, Reseparate):
             assert source is not None
+            source.untrimmed_path = None
             plan = reseparation_plan(source, cmd)
             source.plan, source.attempts = plan, 0
             process_source(job, source, ctx)

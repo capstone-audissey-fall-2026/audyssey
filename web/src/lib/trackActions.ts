@@ -52,6 +52,7 @@ export function pitchCommands(sourceId: string, semitones: number): Command[] {
 // Why a change cannot be made right now, or null. One change at a time.
 export function regenerateBlockedReason(job: Job, busy: string | null): string | null {
   if (job.state === "new") return "Choose Separate or Generate first.";
+  if (job.state === "review") return "Finish the plan review first.";
   if (job.state === "failed") return "The job failed; upload the video again.";
   return busy !== null || job.state === "running" ? "Another change is still running." : null;
 }
@@ -81,6 +82,6 @@ export function heldTracks(loaded: EngineTrack[] | null, next: EngineTrack[], bu
 
 // Re-separating or regenerating also renders, so the pitched copies and the export match the new audio.
 export function withRender(commands: Command[]): Command[] {
-  const heavy = commands.some((c) => c.type === "reseparate" || c.type === "generate");
+  const heavy = commands.some((c) => c.type === "reseparate" || c.type === "generate" || c.type === "trim");
   return heavy && !commands.some((c) => c.type === "render") ? [...commands, { type: "render", include_residual_stem: false }] : commands;
 }

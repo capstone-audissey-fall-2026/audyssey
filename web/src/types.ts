@@ -33,8 +33,10 @@ export interface Source {
   id: string;
   plan: SourcePlan;
   origin: "separated" | "generated";
+  generator?: Generator;
   replaces: string | null;
   track_path: string | null;
+  untrimmed_path?: string | null; // set while the track is trimmed to its spans
   filter: FilterResult | null;
   status: SourceStatus;
   attempts: number;
@@ -56,6 +58,8 @@ export interface StepStatus {
 export interface RenderOutput { mix_wav: string; video_mp4: string; stems: string[] }
 
 export type Method = "separate" | "generate";
+// Which model generates a generated source.
+export type Generator = "internal" | "elevenlabs";
 
 export interface Job {
   id: string;
@@ -70,7 +74,7 @@ export interface Job {
   plan_issues: PlanIssue[];
   steps: StepStatus[];
   outputs: RenderOutput | null;
-  state: "new" | "running" | "ready" | "failed";
+  state: "new" | "running" | "review" | "ready" | "failed";
   method: Method | null;
   version: number;
   error: string | null;
@@ -82,8 +86,10 @@ export type Command =
   | { type: "set_gain"; source_id: string; gain: number }
   | { type: "set_pitch"; source_id: string; semitones: number }
   | { type: "reseparate"; source_id: string; description?: string | null; spans?: Span[] | null }
-  | { type: "generate"; source_id: string; description?: string | null }
-  | { type: "add_source"; plan: SourcePlan; method: Method }
+  | { type: "trim"; source_id: string; undo?: boolean; spans?: Span[] | null }
+  | { type: "rename"; source_id: string; name: string }
+  | { type: "generate"; source_id: string; description?: string | null; generator?: Generator }
+  | { type: "add_source"; plan: SourcePlan; method: Method; generator?: Generator }
   | { type: "render"; include_residual_stem: boolean };
 
 export interface Clarify {
@@ -108,7 +114,8 @@ export interface TraceCall {
   tool: string;
   server: string;
   started: number;
-  seconds: number;
+  seconds: number | null; // null while the call is still running
+  running?: boolean;
   inputs: Record<string, unknown>;
   requests: Record<string, unknown>[];
   output: unknown;

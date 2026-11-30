@@ -17,6 +17,9 @@ from audyssey.contracts import (
     Render,
     Reseparate,
     AddSource,
+    Trim,
+    Generate,
+    Rename,
 )
 from audyssey.media import read_wav, extract_audio
 from audyssey.settings import Settings
@@ -144,6 +147,75 @@ class GraphTests(unittest.TestCase):
         self.assertEqual([source.status for source in job.sources], ["failed"] * 3)
         messages = [s.message for s in job.steps if s.key.startswith("separate:")]
         self.assertTrue(all("ReadTimeout" in message for message in messages))
+
+    def test_trim_mutes_outside_spans_and_undo_restores(self):
+        job = graph.analyze(self.job, self.ctx)
+        source = next(s for s in job.sources if s.plan.spans and s.track_path)
+        full = source.track_path
+        job = graph.handle_command(job, Trim(source_id=source.id), self.ctx)
+        source = job.find_source(source.id)
+        self.assertEqual(source.untrimmed_path, full)
+        self.assertNotEqual(source.track_path, full)
+        trimmed = read_wav(self.directory / source.track_path)
+        self.assertEqual(trimmed.shape, read_wav(self.directory / full).shape)
+        inside = np.zeros(len(trimmed), dtype=bool)
+        for span in source.plan.spans:
+            inside[round(span.start * 48000):round(span.end * 48000)] = True
+        self.assertTrue(np.all(trimmed[~inside] == 0))
+        # Trimming again starts from the full track, not the trimmed one.
+        job = graph.handle_command(job, Trim(source_id=source.id), self.ctx)
+        self.assertEqual(job.find_source(source.id).untrimmed_path, full)
+        job = graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
+        source = job.find_source(source.id)
+        self.assertEqual((source.track_path, source.untrimmed_path), (full, None))
+        # Keep only chosen (edited) spans: they replace the plan's spans.
+        keep = [Span(start=0.2, end=0.6)]
+        job = graph.handle_command(job, Trim(source_id=source.id, spans=keep), self.ctx)
+        source = job.find_source(source.id)
+        self.assertEqual(source.plan.spans, keep)
+        trimmed = read_wav(self.directory / source.track_path)
+        self.assertTrue(np.all(trimmed[: round(0.2 * 48000)] == 0))
+        self.assertTrue(np.all(trimmed[round(0.6 * 48000):] == 0))
+        # Touching spans keep the sound at the shared edge instead of fading through silence.
+        job = graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
+        touching = [Span(start=0.2, end=0.4), Span(start=0.4, end=0.6)]
+        job = graph.handle_command(job, Trim(source_id=source.id, spans=touching), self.ctx)
+        trimmed = read_wav(self.directory / job.find_source(source.id).track_path)
+        original = read_wav(self.directory / full)
+        edge = round(0.4 * 48000)
+        np.testing.assert_allclose(trimmed[edge - 100 : edge + 100], original[edge - 100 : edge + 100], atol=1e-4)
+        job = graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
+        with self.assertRaisesRegex(ValueError, "not trimmed"):
+            graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
+
+    def test_elevenlabs_sources_use_the_elevenlabs_generator(self):
+        graph.analyze(self.job, self.ctx)
+        calls = []
+
+        def fake(video, plan, out, seed):
+            calls.append(plan.name)
+            return self.ctx.tools.generate(video, plan, out, seed)
+
+        source = next(s for s in self.job.sources if s.plan.kind != "dialogue")
+        # Without a key the choice is refused before anything changes.
+        before = self.job.model_dump()
+        with self.assertRaisesRegex(ValueError, "ElevenLabs is not configured"):
+            graph.handle_command(self.job, Generate(source_id=source.id, generator="elevenlabs"), self.ctx)
+        self.assertEqual(self.job.model_dump(), before)
+        self.ctx.tools = replace(self.ctx.tools, generate_elevenlabs=fake)
+        job = graph.handle_command(self.job, Generate(source_id=source.id, generator="elevenlabs"), self.ctx)
+        made = next(s for s in job.sources if s.replaces == source.id)
+        self.assertEqual(made.generator, "elevenlabs")
+        self.assertEqual(made.status, "done")
+        self.assertTrue(calls)
+
+    def test_rename_changes_the_name_and_keeps_names_unique(self):
+        job = graph.analyze(self.job, self.ctx)
+        first, second = job.sources[:2]
+        job = graph.handle_command(job, Rename(source_id=first.id, name="  taiko drums "), self.ctx)
+        self.assertEqual(job.find_source(first.id).plan.name, "taiko drums")
+        with self.assertRaisesRegex(ValueError, "already has this name"):
+            graph.handle_command(job, Rename(source_id=second.id, name="taiko drums"), self.ctx)
 
     def test_plan_round_limit_warns(self):
         self.ctx.settings.visual_prompt = True

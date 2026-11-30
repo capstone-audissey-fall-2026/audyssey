@@ -308,7 +308,8 @@ svg.flow { display: block; width: 100%; height: auto; min-width: 920px; max-heig
 .board-panel { overflow-x: auto; }
 .flow .edge { fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; opacity: .3; }
 .flow .edge.done { opacity: .85; }
-.flow .edge.active { opacity: .55; }
+/* Data in flight: as strong as delivered data, plus the moving pulse. */
+.flow .edge.active { opacity: 1; }
 .flow .pulse { fill: none; stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 0.1 11; pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) { .flow .pulse { animation: flow .6s linear infinite; } .flow .badge.running circle { animation: rot .9s linear infinite; } }
 @keyframes flow { to { stroke-dashoffset: -11.1; } }
@@ -390,3 +391,20 @@ dialog.drawer::backdrop { background: rgba(0, 0, 0, 0.5); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .nlchip { min-height: 28px; padding: 0 10px; background: var(--bg); border: 1px solid var(--ctl-border); border-radius: 14px; color: var(--text); cursor: pointer; }
 .nlbar-wrap .hint { color: var(--muted); font-size: 0.75rem; }
+
+/* Plan review (job.state "review") */
+.review-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.review-item { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line, #333); border-radius: 8px; }
+.review-item label { display: grid; gap: 4px; font-size: 12px; }
+.review-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.4fr); gap: 8px; }
+.review-spans ul { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 4px; }
+.review-spans li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.review-spans input[type="number"] { width: 5.5em; }
+/* The Continue button stays in view while the source list scrolls. */
+.detail.review .actions { position: sticky; bottom: 0; z-index: 1; padding: 8px 0; background: var(--raise); border-top: 1px solid var(--border); }
+
+/* Click the track name to rename it (Enter saves, Escape cancels). */
+.title-edit { all: unset; cursor: text; border-bottom: 1px dashed transparent; }
+.title-edit:hover:not(:disabled), .title-edit:focus-visible { border-bottom-color: currentColor; }
+.title-input { flex: 1 1 auto; min-width: 0; font: inherit; font-weight: 600; }

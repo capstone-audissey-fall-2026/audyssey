@@ -71,12 +71,19 @@ class FilterResult(Model):
 SourceStatus = Literal["pending", "running", "done", "failed", "skipped"]
 
 
+Generator = Literal["internal", "elevenlabs"]
+
+
 class Source(Model):
     id: str
     plan: SourcePlan
     origin: Literal["separated", "generated"] = "separated"
+    # Which model generates it (generated sources only).
+    generator: Generator = "internal"
     replaces: str | None = None
     track_path: str | None = None
+    # Set while the track is trimmed to its spans: the full track, for undo.
+    untrimmed_path: str | None = None
     filter: FilterResult | None = None
     status: SourceStatus = "pending"
     attempts: int = 0
@@ -119,7 +126,8 @@ class Job(Model):
     steps: list[StepStatus] = Field(default_factory=list)
     outputs: RenderOutput | None = None
     # "new": uploaded and preprocessed, waiting for the user to pick a method.
-    state: Literal["new", "running", "ready", "failed"] = "running"
+    # "review": planned and validated, waiting for the user to edit and continue.
+    state: Literal["new", "running", "review", "ready", "failed"] = "running"
     method: Literal["separate", "generate"] | None = None
     version: int = 0
     error: str | None = None
@@ -157,16 +165,35 @@ class Reseparate(Model):
     spans: list[Span] | None = None
 
 
+class Trim(Model):
+    """Mute the track outside its spans (undo=True restores the full track)."""
+
+    type: Literal["trim"] = "trim"
+    source_id: str
+    undo: bool = False
+    # Spans to keep (e.g. edited on the timeline); they become the source's spans.
+    # None keeps the planned spans.
+    spans: list[Span] | None = None
+
+
+class Rename(Model):
+    type: Literal["rename"] = "rename"
+    source_id: str
+    name: str = Field(min_length=1, max_length=60)
+
+
 class Generate(Model):
     type: Literal["generate"] = "generate"
     source_id: str
     description: str | None = None
+    generator: Generator | None = None  # None keeps the source's (internal by default)
 
 
 class AddSource(Model):
     type: Literal["add_source"] = "add_source"
     plan: SourcePlan
     method: Literal["separate", "generate"] = "separate"
+    generator: Generator = "internal"
 
 
 class Render(Model):
@@ -175,7 +202,16 @@ class Render(Model):
 
 
 Command = Annotated[
-    Keep | Drop | SetGain | SetPitch | Reseparate | Generate | AddSource | Render,
+    Keep
+    | Drop
+    | SetGain
+    | SetPitch
+    | Reseparate
+    | Trim
+    | Rename
+    | Generate
+    | AddSource
+    | Render,
     Field(discriminator="type"),
 ]
 
@@ -196,7 +232,20 @@ class NoCommand(Model):
     type: Literal["none"] = "none"
 
 
-RouteDecision = Annotated[Command | Clarify | NoCommand, Field(discriminator="type")]
+# Trim is a UI action; the router keeps its own command set.
+RouteDecision = Annotated[
+    Keep
+    | Drop
+    | SetGain
+    | SetPitch
+    | Reseparate
+    | Generate
+    | AddSource
+    | Render
+    | Clarify
+    | NoCommand,
+    Field(discriminator="type"),
+]
 
 
 def parse_decision(data: dict) -> RouteDecision:

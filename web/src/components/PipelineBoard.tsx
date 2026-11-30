@@ -120,9 +120,10 @@ export default function PipelineBoard({ job, lanes, step: openStep, edge: openEd
                 tabIndex={0}
                 aria-label={`${node.label}, ${node.model}, ${STATUS_LABEL[node.status]}${count}`}
               >
+                <title>{`${node.label} · ${node.desc} (${node.model})`}</title>
                 <rect className="box" height={board.nodeH} rx="10" width={board.nodeW} x={node.x} y={node.y} />
                 <text className="label" x={node.x + 11} y={node.y + 19}>{node.label}</text>
-                <text className="model" x={node.x + 11} y={node.y + 35}>{modelText(node.model)}</text>
+                <text className="model" x={node.x + 11} y={node.y + 35}>{modelText(node.desc || node.model)}</text>
                 {node.status !== "pending" ? (
                   <g className={`badge ${node.status}`} transform={`translate(${node.x + board.nodeW - 14} ${node.y + 15})`}>
                     <circle r="7" />

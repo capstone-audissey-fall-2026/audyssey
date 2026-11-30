@@ -351,6 +351,7 @@ real 분리 검수는 오디오를 듣는 검수기(오디오를 지원하는 �
 | `AUDYSSEY_MAX_DURATION_S` | `30` | 업로드 영상 길이 상한(초) |
 | `AUDYSSEY_MAX_UPLOAD_MB` | `200` | 업로드 파일 크기 상한. main과 도구 서버 모두 적용, 넘으면 413 |
 | `AUDYSSEY_WORK_DIR` | `work/jobs` | 작업 폴더 |
+| `AUDYSSEY_ALLOWED_HOSTS` | `*` | main 서버가 받을 Host 헤더 목록(쉼표 구분). `*`면 검사하지 않음. SSH 터널이나 localhost로 쓸 때 `localhost,127.0.0.1`로 좁히면 DNS rebinding을 쓰는 웹 페이지가 API를 부르지 못함 |
 
 **분리·Judge·그라운딩 모델**
 
@@ -384,6 +385,7 @@ real 분리 검수는 오디오를 듣는 검수기(오디오를 지원하는 �
 | `AUDYSSEY_GEN_DEVICE` | `cuda` | 생성 장치 |
 | `AUDYSSEY_GEN_STEPS` / `AUDYSSEY_GEN_CFG` | `25` / `4.5` | Euler 생성 설정 |
 | `AUDYSSEY_GEN_SINGLE_MAX_S` / `AUDYSSEY_GEN_WINDOW_S` | `15` / `8` | 단일 생성 최대 길이 / 긴 영상 창 길이(초) |
+| `AUDYSSEY_ELEVENLABS_API_KEY` | (비움) | 값을 주면 소스별 생성기로 ElevenLabs 효과음 생성(text-to-sound-effects)을 고를 수 있음. main 서버에서 API를 부르므로 **앱의 값**이 쓰임. 구간마다 0.5~30초 한 번씩 호출(최대 16구간). 비우면 ElevenLabs를 고른 명령과 계획 저장을 422로 거절 |
 
 **Compose 전용 값** (`.env`. 앱 설정이 아님)
 

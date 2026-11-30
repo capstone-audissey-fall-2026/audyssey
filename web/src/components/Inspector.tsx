@@ -7,7 +7,7 @@ import Icon from "./Icon";
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const isPlan = (v: unknown): v is Obj => isObj(v) && "description" in v && "kind" in v && "name" in v;
-const seconds = (n: number) => `${n.toFixed(1)} s`;
+const seconds = (n: number | null) => (n === null ? "Running…" : `${n.toFixed(1)} s`);
 
 // A step's calls, newest first.
 export const callsOf = (calls: TraceCall[], step: string) => calls.filter((c) => TOOL_STEP[c.tool] === step).reverse();

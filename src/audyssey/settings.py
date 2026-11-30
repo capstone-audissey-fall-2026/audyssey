@@ -116,6 +116,10 @@ class Settings(BaseSettings):
     sam_audio_predict_spans: bool = False
     sam_audio_batch_size: int = Field(default=1, ge=1, le=SAM_AUDIO_MAX_BATCH_SIZE)
     sam_audio_allow_tf32: bool = False
+    # Comma-separated Host names the app answers ("*" for any).
+    allowed_hosts: str = "*"
+    # Text-to-sound-effects generation (a per-source alternative to the internal model).
+    elevenlabs_api_key: str = Field(default="", repr=False)
     # Seconds added around each span when separating only the spans; unset separates the
     # whole mono with the spans as anchors.
     sam_audio_crop_padding_s: float | None = Field(default=None, ge=0, le=5)

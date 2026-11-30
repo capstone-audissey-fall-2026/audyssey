@@ -6,7 +6,7 @@ export interface StatusLine {
   progress: number | null; // 0..1, or null for an indeterminate bar
 }
 
-const BUSY_TEXT: Record<string, string> = { export: "Exporting…", start: "Starting…", upload: "Uploading…" };
+const BUSY_TEXT: Record<string, string> = { continue: "Starting…", export: "Exporting…", start: "Starting…", upload: "Uploading…" };
 
 const STEP_TEXT: Record<string, string> = {
   preprocess: "Preparing the video",
@@ -32,6 +32,7 @@ export function statusLine(job: Job | null, busy: string | null): StatusLine {
   // A change in progress reports the step that runs, whatever the job state says.
   if (!busy) {
     if (job.state === "new") return { tone: "idle", text: "Choose Separate or Generate to start.", progress: null };
+    if (job.state === "review") return { tone: "idle", text: "Review the plan, then continue.", progress: null };
     if (job.state === "failed") return { tone: "fail", text: job.error || "Something went wrong. Try again.", progress: null };
   }
   const tracks = job.sources.filter((s) => s.status !== "skipped").length;
