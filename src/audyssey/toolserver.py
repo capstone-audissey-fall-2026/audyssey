@@ -13,6 +13,7 @@ from pydantic import Field, TypeAdapter, ValidationError
 
 from audyssey.contracts import FilterResult, GroundResult, SourcePlan, VisualHint
 from audyssey.settings import SAM_AUDIO_MAX_BATCH_SIZE, Settings
+from audyssey.tools.separation import BatchSeparationUnavailable
 from audyssey.uploads import save_upload
 
 # ponytail: one GPU model, one request at a time; add a queue or batching if throughput matters
@@ -94,10 +95,13 @@ def create_tool_app(
                     root = Path(tmp)
                     mono_path = save_upload(mono, root / "mono.wav", limit)
                     outs = [root / f"{index}.wav" for index in range(len(source_plans))]
-                    with _model_lock:
-                        tracks = separation.separate_batch(
-                            mono_path, source_plans, outs, attempt
-                        )
+                    try:
+                        with _model_lock:
+                            tracks = separation.separate_batch(
+                                mono_path, source_plans, outs, attempt
+                            )
+                    except BatchSeparationUnavailable as exc:
+                        raise HTTPException(507, str(exc)) from None
                     with ZipFile(buffer, "w") as archive:
                         for track in tracks:
                             archive.write(track, track.name)

@@ -29,10 +29,11 @@ from audyssey.contracts import (
     StepStatus,
 )
 from audyssey.media import compute_peaks, extract_audio, is_silent, probe, write_silence
-from audyssey.settings import Settings
+from audyssey.settings import SAM_AUDIO_MAX_BATCH_SIZE, Settings
 from audyssey.store import JobStore
 from audyssey.tools import Tools, load_tools
 from audyssey.tools.planning import planning_scope
+from audyssey.tools.separation import BatchSeparationUnavailable
 from audyssey.tools.editing.render import compute_residual, render
 
 
@@ -204,7 +205,12 @@ def generate_source(job: Job, source: Source, ctx: Context) -> None:
 
 
 def process_source(
-    job: Job, source: Source, ctx: Context, *, first_track: Path | None = None
+    job: Job,
+    source: Source,
+    ctx: Context,
+    *,
+    first_track: Path | None = None,
+    separation_note: str = "",
 ) -> None:
     if job.silent or source.origin == "generated":
         generate_source(job, source, ctx)
@@ -227,6 +233,7 @@ def process_source(
                         status="running",
                         round=source.attempts,
                         max_rounds=maximum,
+                        message=separation_note,
                     ),
                 )
                 hint = source.plan.visual_hint if ctx.settings.visual_prompt else None
@@ -256,6 +263,7 @@ def process_source(
                     status="done",
                     round=source.attempts,
                     max_rounds=maximum,
+                    message=separation_note,
                 ),
             )
             update_step(
@@ -338,13 +346,25 @@ def process_separation_batch(job: Job, sources: list[Source], ctx: Context) -> N
         paths = batch(directory / job.mono_path, [s.plan for s in sources], outs, 1)
         if paths != outs:
             raise RuntimeError("unexpected output paths from separation batch")
-    except Exception as exc:
-        # A failed request must not prevent the other sources from being separated.
-        logger.warning(
-            "SAM Audio batch failed (%s); retrying individually", type(exc).__name__
-        )
+    except BatchSeparationUnavailable as exc:
+        note = f"Batch unavailable. Retrying individually. {exc}"
+        logger.warning("%s", note)
         for source in sources:
-            process_source(job, source, ctx)
+            process_source(job, source, ctx, separation_note=note)
+        return
+    except Exception as exc:
+        logger.exception("SAM Audio batch failed")
+        for source in sources:
+            source.status, source.track_path = "failed", None
+            update_step(
+                job,
+                ctx,
+                StepStatus(
+                    key=f"separate:{source.id}",
+                    status="failed",
+                    message=str(exc),
+                ),
+            )
         return
 
     for source, path in zip(sources, paths, strict=True):
@@ -645,7 +665,7 @@ def build_graph(
                 and not (ctx.settings.visual_prompt and source.plan.visual_hint)
             ):
                 pending.append(source)
-                if len(pending) == batch_size:
+                if len(pending) == SAM_AUDIO_MAX_BATCH_SIZE:
                     process_separation_batch(job, pending, ctx)
                     pending.clear()
                 continue

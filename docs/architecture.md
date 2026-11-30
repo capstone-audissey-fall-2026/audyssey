@@ -131,12 +131,15 @@ GET  /api/system                  서버별로 어떤 단계와 모델이 도는
 ```
 GET  /health                                    인증 없음
 POST /separate  multipart mono, plan, attempt (+ video)     → WAV   video는 시각 힌트를 켰을 때만
+POST /separate_batch  multipart mono, plans, attempt          → WAV ZIP   real 분리 서버에서 제공
 POST /judge     multipart mono, track, plan                  → FilterResult
 POST /locate    multipart video, hint                        → GroundResult
 POST /mask      multipart video, hint                        → MP4
 POST /generate  multipart video, plan, seed                   → WAV
 POST /score     multipart track, plan, siblings → FilterResult
 ```
+
+배치 분리는 소스 수에 비례해 원격 시간 제한을 늘립니다. 이전 서버가 404 또는 405를 반환하거나 GPU 메모리 부족으로 507을 반환하면 소스별 분리로 재시도합니다.
 
 생성 도구도 `audyssey tool-server --tool generation --impl stub`으로 실행합니다. `siblings`는 SourcePlan 목록 JSON입니다. 생성 track만 업로드하며 업로드 이름은 저장 경로로 사용하지 않습니다. 기존 Bearer 인증·파일별 업로드 크기 제한·remote 시간 제한을 동일하게 적용합니다. `real` 생성은 팀 내부 모델(internal model)과 CLAP 채점으로 구현하며 다른 GPU 도구와 같은 `gpu/` 환경에서 실행합니다.
 

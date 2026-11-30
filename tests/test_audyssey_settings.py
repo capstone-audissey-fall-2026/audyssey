@@ -93,11 +93,12 @@ class SettingsTests(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 Settings()
 
-    def test_strict_av_crop_is_opt_in(self):
+    def test_crop_defaults_and_overrides(self):
         with patch.dict(os.environ, {}, clear=True):
             legacy = Settings()
-            self.assertIsNone(legacy.sam_audio_crop_padding_s)
-            self.assertEqual(legacy.sam_audio_batch_size, 32)
+            self.assertEqual(legacy.sam_audio_crop_padding_s, 0.7)
+            self.assertEqual(legacy.sam_audio_reranking_candidates, 8)
+            self.assertEqual(legacy.sam_audio_batch_size, 2)
             self.assertFalse(legacy.sam_audio_allow_tf32)
             self.assertFalse(legacy.planner_strict_audio)
             with patch.dict(

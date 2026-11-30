@@ -108,6 +108,28 @@ class GraphTests(unittest.TestCase):
         self.assertEqual([source.attempts for source in job.sources], [2, 1, 1])
         self.assertTrue(all(source.filter.passed for source in job.sources))
 
+    def test_unexpected_batch_failures_are_reported_without_single_retries(self):
+        from unittest.mock import Mock
+
+        for failure, reason in (
+            (RuntimeError("read timed out"), "read timed out"),
+            (None, "unexpected output paths"),
+        ):
+            with self.subTest(reason=reason):
+                batch = Mock(return_value=[], side_effect=failure)
+                single = Mock()
+                self.ctx.tools = replace(self.ctx.tools, separate=single, separate_batch=batch)
+                job, _ = self.ctx.store.create("test.mp4", (self.root / "test.mp4").read_bytes())
+
+                analyzed = graph.analyze(job, self.ctx)
+
+                self.assertTrue(all(source.status == "failed" for source in analyzed.sources))
+                steps = [step for step in analyzed.steps if step.key.startswith("separate:")]
+                self.assertEqual(len(steps), len(analyzed.sources))
+                self.assertTrue(all(reason in step.message for step in steps))
+                batch.assert_called_once()
+                single.assert_not_called()
+
     def test_plan_round_limit_warns(self):
         self.ctx.settings.visual_prompt = True
         self.ctx.settings.max_plan_rounds = 1

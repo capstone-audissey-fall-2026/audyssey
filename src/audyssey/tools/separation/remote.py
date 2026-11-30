@@ -6,7 +6,8 @@ from pydantic import TypeAdapter
 
 from audyssey.contracts import SourcePlan
 from audyssey.settings import Settings
-from audyssey.tools.remote import post
+from audyssey.tools.remote import ToolServerHTTPError, post
+from audyssey.tools.separation import BatchSeparationUnavailable
 
 
 def separate(
@@ -35,17 +36,22 @@ def separate_batch(
     if len(plans) != len(outs):
         raise ValueError("expected one output path per source plan")
     settings = Settings()
-    response = post(
-        settings.separator_url,
-        "/separate_batch",
-        {"mono": ("mono.wav", mono.read_bytes(), "audio/wav")},
-        {
-            "plans": TypeAdapter(list[SourcePlan]).dump_json(plans).decode(),
-            "attempt": str(attempt),
-        },
-        settings.tool_token,
-        settings.remote_timeout_s,
-    )
+    try:
+        response = post(
+            settings.separator_url,
+            "/separate_batch",
+            {"mono": ("mono.wav", mono.read_bytes(), "audio/wav")},
+            {
+                "plans": TypeAdapter(list[SourcePlan]).dump_json(plans).decode(),
+                "attempt": str(attempt),
+            },
+            settings.tool_token,
+            settings.remote_timeout_s * len(plans),
+        )
+    except ToolServerHTTPError as exc:
+        if exc.status_code in (404, 405, 507):
+            raise BatchSeparationUnavailable(str(exc)) from exc
+        raise
     names = [f"{index}.wav" for index in range(len(outs))]
     with ZipFile(BytesIO(response.content)) as archive:
         if archive.namelist() != names:

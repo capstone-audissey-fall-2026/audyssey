@@ -81,6 +81,23 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual([source.attempts for source in job.sources], [2, 1, 1])
         self.assertTrue(all(source.filter.passed for source in job.sources))
 
+        notes = [s.message for s in job.steps if s.key.startswith("separate:")]
+        self.assertEqual(len(notes), 3)
+        self.assertTrue(all("Retrying individually" in note and "404" in note for note in notes))
+
+    def test_batch_request_timeout_scales_with_source_count(self):
+        from audyssey.contracts import SourcePlan
+        from audyssey.tools.separation.remote import separate_batch
+
+        plan = SourcePlan(name="voice", kind="dialogue", description="a voice")
+        plans = [plan, plan, plan]
+        with patch.dict(os.environ, AUDYSSEY_REMOTE_TIMEOUT_S="12"), patch(
+            "httpx.post", return_value=httpx.Response(404)
+        ) as post:
+            with self.assertRaisesRegex(RuntimeError, "404"):
+                separate_batch(self.video, plans, [self.root / f"{n}.wav" for n in range(3)], 1)
+        self.assertEqual(post.call_args.kwargs["timeout"], 36)
+
     def assert_failed_sources(self, job, expected):
         self.assertEqual(job.state, 'ready')
         self.assertEqual([s.status for s in job.sources], ['failed'] * 3)

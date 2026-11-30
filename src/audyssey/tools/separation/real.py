@@ -8,6 +8,7 @@ import numpy as np
 from audyssey.contracts import SourcePlan
 from audyssey.media import read_wav, write_wav
 from audyssey.settings import Settings
+from audyssey.tools.separation import BatchSeparationUnavailable
 
 # shortcut: one GPU model per process, one call at a time; batch or queue if throughput matters
 _model_lock = Lock()
@@ -53,10 +54,19 @@ def _load():
         )
     if not settings.sam_audio_predict_spans:
         overrides["span_predictor"] = None
-    model = sam.SAMAudio.from_pretrained(settings.sam_audio_model, **overrides)
+    model_class = _model_class(sam, torch)
+    model = model_class.from_pretrained(settings.sam_audio_model, **overrides)
     model = model.to(settings.sam_audio_device).eval()
     processor = sam.SAMAudioProcessor.from_pretrained(settings.sam_audio_model)
     return torch, model, processor
+
+
+def _model_class(sam, torch):
+    from .winner_decode import winner_decode_model
+
+    return winner_decode_model(
+        sam.SAMAudio, torch, import_module("sam_audio.model.model").SeparationResult
+    )
 
 
 def _infer(
@@ -87,6 +97,10 @@ def _infer(
             torch.manual_seed(attempt)
             result = model.separate(
                 batch,
+                ode_opt={
+                    "method": "midpoint",
+                    "options": {"step_size": 0.5},
+                },
                 reranking_candidates=settings.sam_audio_reranking_candidates,
                 predict_spans=predict_spans,
             )
@@ -133,6 +147,7 @@ def _crop_tracks(
         )
         if start < end
     ]
+    jobs.sort(key=lambda job: job[2] - job[1])
     if not jobs:
         return tracks
     torch, _, _ = _load()
@@ -149,7 +164,9 @@ def _crop_tracks(
             )
         except torch.cuda.OutOfMemoryError:
             if len(group) == 1:
-                raise
+                raise BatchSeparationUnavailable(
+                    "GPU ran out of memory during crop inference"
+                ) from None
             batch_size = len(group) // 2
         else:
             for (index, start, end), target in zip(group, targets, strict=True):

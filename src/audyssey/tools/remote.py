@@ -1,6 +1,12 @@
 import httpx
 
 
+class ToolServerHTTPError(RuntimeError):
+    def __init__(self, message: str, status_code: int):
+        super().__init__(message)
+        self.status_code = status_code
+
+
 def post(
     url: str,
     path: str,
@@ -25,5 +31,8 @@ def post(
             f"tool server {display_url} failed: {type(exc).__name__}"
         ) from None
     if not response.is_success:
-        raise RuntimeError(f"tool server {display_url} failed: {response.status_code}")
+        raise ToolServerHTTPError(
+            f"tool server {display_url} failed: {response.status_code}",
+            response.status_code,
+        )
     return response
