@@ -938,11 +938,11 @@ def reseparation_plan(source: Source, cmd: Reseparate) -> SourcePlan:
 
 
 def check_command(job: Job, cmd: Command) -> None:
+    """Raise KeyError or ValueError if cmd is invalid; never mutates job."""
     if job.state == "review" and isinstance(
         cmd, (Reseparate, Generate, AddSource, Render)
     ):
         raise ValueError("finish the plan review first")
-    """Raise KeyError or ValueError if cmd is invalid; never mutates job."""
     if isinstance(cmd, AddSource):
         if job.silent and cmd.method == "separate":
             raise ValueError("silent videos only support generation")
