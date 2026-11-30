@@ -3,18 +3,32 @@ import type { Job, Lane } from "../types";
 export type NodeStatus = "pending" | "running" | "warning" | "done" | "failed";
 export type DataKind = "video" | "audio" | "text";
 
+// Poster module names, so the board reads like the poster.
 export const STEP_LABEL: Record<string, string> = {
   preprocess: "Prepare",
-  plan: "Plan",
-  validate_plan: "Check",
+  plan: "Planner",
+  validate_plan: "Validator",
   ground: "Locate",
-  separate: "Separate",
-  generate: "Generate",
+  separate: "Separator",
+  generate: "Generator",
   // The poster's Reviewer: SAJ checks separated tracks, CLAP checks generated ones.
   judge: "Reviewer",
   score: "Reviewer",
   residual: "Residual",
-  render: "Mix",
+  render: "Mixer",
+};
+// What each module does, in the poster's words; the model stays in the tooltip.
+export const STEP_DESC: Record<string, string> = {
+  preprocess: "오디오 추출",
+  plan: "소리 계획",
+  validate_plan: "계획 검증",
+  ground: "위치 찾기",
+  separate: "음원 분리",
+  generate: "음원 생성",
+  judge: "분리 검수",
+  score: "생성 검수",
+  residual: "잔여음",
+  render: "믹싱",
 };
 export const STATUS_LABEL: Record<NodeStatus | "skipped", string> = {
   pending: "Waiting",
@@ -122,7 +136,7 @@ const shorten = (text: string, n: number) => (text.length > n ? `${text.slice(0,
 export const modelText = (model: string) => shorten(model, 14);
 const serverName = (lane: Lane) => lane.name.replace(/^vLLM \(.+\)$/, "vLLM").replace(/ \((.+):\d+\)$/, " $1");
 
-export interface BoardNode { step: string; x: number; y: number; status: NodeStatus; sub: string; idle: boolean; label: string; model: string }
+export interface BoardNode { step: string; x: number; y: number; status: NodeStatus; sub: string; idle: boolean; label: string; desc: string; model: string }
 export interface BoardEdge { key: string; from: string; to: string; kind: DataKind; loop: boolean; state: "" | "active" | "done"; d: string }
 export interface BoardLabel { text: string; x: number; y: number; loop: boolean; on: boolean }
 export interface BoardLane { id: string; name: string; what: string; up: boolean | null; busy: boolean; y: number; h: number; title: string }
@@ -256,6 +270,7 @@ export function boardLayout(lanesIn: Lane[], job: Job | null): Board {
         ...state[step],
         idle: idle(step),
         label: STEP_LABEL[step],
+        desc: STEP_DESC[step] ?? "",
         model: nodeModel(step),
       }))
       .sort((a, b) => Number(b.idle) - Number(a.idle)),
