@@ -108,7 +108,8 @@ export interface TraceCall {
   tool: string;
   server: string;
   started: number;
-  seconds: number;
+  seconds: number | null; // null while the call is still running
+  running?: boolean;
   inputs: Record<string, unknown>;
   requests: Record<string, unknown>[];
   output: unknown;

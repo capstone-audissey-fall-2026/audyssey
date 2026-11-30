@@ -110,6 +110,7 @@ export function nodeState(job: Job | null, step: string): { status: NodeStatus; 
 // Short enough for a step box; the lane label keeps the exact IDs.
 const PRETTY: Record<string, string> = {
   "gemini-3.8-flash": "Gemini Flash",
+  "gemini-4-hydrogen": "Hydrogen",
   "Qwen3-VL-8B-Instruct": "Qwen3-VL 8B",
   "sam-audio-large-tv": "SAM Audio",
   "sam-audio-judge": "SAM Judge",
@@ -117,7 +118,7 @@ const PRETTY: Record<string, string> = {
 };
 const shorten = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
 // The model line has its own row now; 13 characters fit the box at any scale.
-export const modelText = (model: string) => shorten(model, 13);
+export const modelText = (model: string) => shorten(model, 14);
 const serverName = (lane: Lane) => lane.name.replace(/^vLLM \(.+\)$/, "vLLM").replace(/ \((.+):\d+\)$/, " $1");
 
 export interface BoardNode { step: string; x: number; y: number; status: NodeStatus; sub: string; idle: boolean; label: string; model: string }
@@ -162,6 +163,9 @@ export function boardLayout(lanesIn: Lane[], job: Job | null): Board {
   const nodeModel = (step: string) => {
     const lane = lanes.find((l) => l.steps.includes(step));
     if (!lane || lane.id === "app") return "ffmpeg";
+    // One tool server runs several models; name the one each step uses.
+    if (step === "judge") return "SAJ";
+    if (step === "generate") return "Internal model";
     if (step === "score") return "CLAP";
     const id = (lane.models[0] || serverName(lane)).split("/").pop() ?? "";
     return PRETTY[id] || id;
