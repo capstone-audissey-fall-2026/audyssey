@@ -112,12 +112,16 @@ export function nodeState(job: Job | null, step: string): { status: NodeStatus; 
   const steps = job?.steps.filter((s) => stepKey(s.key) === step) ?? [];
   if (!job || steps.length === 0) return { status: "pending", sub: "" };
   const status = (["failed", "running", "warning", "done"] as const).find((o) => steps.some((s) => s.status === o)) ?? "pending";
-  if (step === "plan" || step === "validate_plan") return { status, sub: steps[0].round > 1 ? `Round ${steps[0].round}` : "" };
+  // A plan that needed another round still finished; the round count says it was redone.
+  if (step === "plan" || step === "validate_plan")
+    return { status: status === "warning" ? "done" : status, sub: steps[0].round > 1 ? `Round ${steps[0].round}` : "" };
   if (PER_SOURCE.includes(step)) {
     const origin = step === "separate" || step === "judge" ? "separated" : "generated";
     const total = Math.max(steps.length, job.sources.filter((s) => s.status !== "skipped" && s.origin === origin).length);
     const finished = steps.filter((s) => s.status === "done" || s.status === "warning" || s.status === "failed").length;
-    return { status, sub: `${finished}/${total}` };
+    // While sources are still on their way, a step is not done just because the ones so far are.
+    const waiting = job.state === "running" && finished < total && (status === "done" || status === "warning");
+    return { status: waiting ? "pending" : status, sub: `${finished}/${total}` };
   }
   return { status, sub: "" };
 }
@@ -214,8 +218,9 @@ export function boardLayout(lanesIn: Lane[], job: Job | null): Board {
     const fresh = runs.some((s) => (s.round || 1) <= 1);
     let edgeState: BoardEdge["state"] = "";
     if (loop) {
-      if (!retrying) continue; // drawn only while the retry it causes is running
-      edgeState = "active";
+      // Shown once a retry has happened, and flowing while that retry runs.
+      if (!stepsOf(to).some((s) => (s.round || 1) > 1)) continue;
+      edgeState = retrying ? "active" : "done";
     } else if (sFrom !== "pending" && (LOOP_TARGETS.has(to) ? fresh : runs.length > 0)) edgeState = "active";
     else if (sFrom !== "pending" && sTo !== "pending") edgeState = "done";
     edges.push({ key: `edge:${from}>${to}`, from, to, kind, loop, state: edgeState, d: route(from, to, loop) });
