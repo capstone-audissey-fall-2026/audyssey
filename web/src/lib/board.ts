@@ -30,6 +30,7 @@ export const TOOL_STEP: Record<string, string> = {
   plan: "plan",
   validate_plan: "validate_plan",
   separate: "separate",
+  separate_batch: "separate",
   judge: "judge",
   locate: "ground",
   mask_video: "ground",

@@ -158,11 +158,12 @@ function Request({ r, jobId }: { r: Obj; jobId: string }) {
 function callTitle(c: TraceCall, job: Job): string {
   const id = c.step.includes(":") ? c.step.split(":")[1] : null;
   const plan = c.inputs?.plan as { name?: string } | undefined;
-  return (id && job.sources.find((s) => s.id === id)?.plan.name) || plan?.name || STEP_LABEL[TOOL_STEP[c.tool]] || c.tool;
+  const plans = c.inputs?.plans as { name?: string }[] | undefined;
+  return (id && job.sources.find((s) => s.id === id)?.plan.name) || plan?.name || plans?.map((p) => p.name).join(", ") || STEP_LABEL[TOOL_STEP[c.tool]] || c.tool;
 }
 
 function Call({ call, job, open }: { call: TraceCall; job: Job; open: boolean }) {
-  const inputs = Object.fromEntries(Object.entries(call.inputs ?? {}).filter(([k, v]) => k !== "out" && v !== null));
+  const inputs = Object.fromEntries(Object.entries(call.inputs ?? {}).filter(([k, v]) => k !== "out" && k !== "outs" && v !== null));
   return (
     <details className="call" data-id={call.id} open={open}>
       <summary>
@@ -286,8 +287,10 @@ export function EdgePopover({ edge, job, calls, x, y, onClose }: EdgePopoverProp
               <Output call={call} jobId={job.id} />
             ) : (
               (() => {
-                const keys = (carry.keys ?? []).filter((k) => call.inputs?.[k] != null);
-                const value = Object.fromEntries(keys.map((k) => [k, call.inputs[k]]));
+                // A batched separation carries "plans" where a single call carries "plan".
+                const input = (k: string) => call.inputs?.[k] ?? (k === "plan" ? call.inputs?.plans : undefined);
+                const keys = (carry.keys ?? []).filter((k) => input(k) != null);
+                const value = Object.fromEntries(keys.map((k) => [k, input(k)]));
                 return <Value jobId={job.id} v={carry.keys?.length === 1 ? value[carry.keys[0]] : value} />;
               })()
             );
