@@ -73,7 +73,7 @@ export default function ReviewPanel({ job, busy, time, run, receive, onSeek }: R
         {job.plan_issues.length > 0 ? (
           <ul className="plan-issues">
             {job.plan_issues.map((issue, i) => (
-              <li key={i}>{issue.source_name ? `${issue.source_name}: ${issue.message}` : issue.message}</li>
+              <li key={i}>{issue.source_name && !issue.message.startsWith(issue.source_name) ? `${issue.source_name}: ${issue.message}` : issue.message}</li>
             ))}
           </ul>
         ) : null}
