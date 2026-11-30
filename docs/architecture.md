@@ -162,9 +162,14 @@ render(job: Job, job_dir, include_residual_stem: bool) -> RenderOutput
 
 ```
 keep / drop(source_id)            set_gain(source_id, 0.0~2.0)     set_pitch(source_id, -12~+12)
-reseparate(source_id, description?, spans?)   generate(source_id, description?)
-add_source(plan, method="separate")          render(include_residual_stem)
+reseparate(source_id, description?, spans?)   generate(source_id, description?, generator?)
+add_source(plan, method="separate", generator="internal")   render(include_residual_stem)
+trim(source_id, spans?, undo=false)          rename(source_id, name)
 ```
+
+`generator`는 `internal`(내부 모델) 또는 `elevenlabs`입니다. `trim`은 트랙을 구간(주지 않으면 소스의 `plan.spans`)만 남기고 자른 `tracks/{id}.trimmed.wav`를 쓰며, `undo=true`면 원래 트랙으로 돌아갑니다. 라우터(`RouteDecision`)는 `trim`과 `rename`을 만들지 않고, 화면 버튼만 보냅니다.
+
+**계획 확인.** `/start`에 `review: true`를 주면 플래닝과 검증 뒤 `pause` 노드에서 멈추고 상태가 `review`가 됩니다. 사용자는 소스의 이름·종류·방법(분리/내부 모델 생성/ElevenLabs)·프롬프트·구간을 고치고 소스를 빼거나 더한 뒤 `/plan`으로 저장하고, `/continue`가 분리·생성부터 이어서 실행합니다(`analyze(resume=True)`). `review` 상태에서는 `reseparate`, `generate`, `add_source`, `render` 명령을 거절합니다(422).
 
 대사·residual 대상 `generate`, 무음 영상의 `add_source(method="separate")`, 대사 `add_source(method="generate")`, 생성 소스·무음 영상의 `reseparate`는 거절합니다(422, 다른 명령 검증 오류와 같음). 없는 소스는 404입니다. `generate`도 실행 잠금을 사용해 바쁜 작업에는 409를 돌려줍니다.
 
@@ -172,7 +177,9 @@ add_source(plan, method="separate")          render(include_residual_stem)
 
 ```
 POST /api/jobs                    multipart(video) → Job (전처리까지만, state "new")
-POST /api/jobs/{id}/start         {method: separate|generate} → Job | 409(이미 시작) | 422(무음 영상에 separate)
+POST /api/jobs/{id}/start         {method: separate|generate, review?} → Job | 409(이미 시작) | 422(무음 영상에 separate)
+POST /api/jobs/{id}/plan          {sources: [{id?, plan, origin, generator}]} → Job | 409(실행 중) | 422(review 상태가 아님, 빈 목록, 이름 중복, 영상 밖 구간, 대사 생성 등)
+POST /api/jobs/{id}/continue      → Job (review 상태에서 분리·생성 시작) | 409(review 상태가 아님)
 GET  /api/jobs                    → Job 요약 목록
 GET  /api/jobs/{id}               → Job
 GET  /api/jobs/{id}/events        SSE: 상태가 바뀔 때마다 Job 전송
