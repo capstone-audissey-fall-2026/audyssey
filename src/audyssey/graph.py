@@ -76,6 +76,51 @@ def check_plans(
     return list(merged.values()), issues
 
 
+class ReviewedSource(BaseModel):
+    """One source in the plan the user confirms before separation continues."""
+
+    id: str | None = None
+    plan: SourcePlan
+    origin: Literal["separated", "generated"] = "separated"
+
+
+def apply_review(job: Job, reviewed: list[ReviewedSource]) -> None:
+    """Replace the planned sources with the user's edited plan (job.state "review")."""
+    if job.state != "review":
+        raise ValueError("job is not waiting for plan review")
+    if not reviewed:
+        raise ValueError("keep at least one source")
+    names = [r.plan.name for r in reviewed]
+    if len(set(names)) != len(names):
+        raise ValueError("source names must be unique")
+    if job.silent and any(r.origin == "separated" for r in reviewed):
+        raise ValueError("silent videos only support generation")
+    _, issues = check_plans([r.plan for r in reviewed], job.duration)
+    if issues:
+        raise ValueError("; ".join(f"{i.source_name}: {i.message}" for i in issues))
+    existing = {s.id: s for s in job.sources}
+    used = [int(s.id[1:]) for s in job.sources if s.id[1:].isdigit()]
+    number = max(used, default=0)
+    sources = []
+    for r in reviewed:
+        if r.id in existing:
+            source = existing[r.id].model_copy(
+                update={"plan": r.plan, "origin": r.origin, "replaces": None}
+            )
+        else:
+            number += 1
+            source = Source(id=f"s{number}", plan=r.plan, origin=r.origin)
+        source.status, source.attempts = "pending", 0
+        source.track_path, source.filter = None, None
+        sources.append(source)
+    job.sources = sources
+    # The user has reviewed every source, so earlier validator objections no longer
+    # block it.
+    job.plan_issues = []
+    keep = {f"{k}:{s.id}" for s in sources for k in ("separate", "generate")}
+    job.steps = [s for s in job.steps if ":" not in s.key or s.key in keep]
+
+
 def update_step(job: Job, ctx: Context, step: StepStatus) -> None:
     if step.status == "running":
         trace.set_step(step.key)
@@ -379,11 +424,17 @@ class AnalysisInput(BaseModel):
     job_id: str = ""
     job: Job | None = None
     method: Literal["separate", "generate"] | None = "separate"
+    # Stop after validation so the user can edit the plan (job.state "review").
+    review: bool = False
+    # Continue a reviewed job: skip planning and run the user's plan as is.
+    resume: bool = False
 
 
 class AnalysisState(BaseModel):
     job: Job
     method: Literal["separate", "generate"] | None = "separate"
+    review: bool = False
+    resume: bool = False
     issues: list[PlanIssue] = Field(default_factory=list)
     round: int = 0
     accepted: list[str] = Field(default_factory=list)
@@ -435,6 +486,8 @@ def build_graph(
         return {
             "job": job,
             "method": state.method,
+            "review": state.review,
+            "resume": state.resume,
             "issues": [],
             "round": 0,
             "accepted": [],
@@ -675,6 +728,13 @@ def build_graph(
         refresh_residual(state.job, context)
         return {"job": state.job}
 
+    def pause(state: AnalysisState) -> dict:
+        on_finish()
+        job = state.job
+        job.state = "review"
+        context.store.save(job)
+        return {"job": job}
+
     def finish(state: AnalysisState) -> dict:
         on_finish()
         job = state.job
@@ -710,13 +770,18 @@ def build_graph(
     ]:
         builder.add_node(name, guarded(name, node))
     builder.add_node("finish", finish)
+    builder.add_node("pause", pause)
     builder.add_edge(START, "prepare")
     builder.add_conditional_edges(
         "prepare",
         lambda state: (
-            "preprocess" if state.method is None or not state.job.audio_path else "plan"
+            "separate"
+            if state.resume
+            else "preprocess"
+            if state.method is None or not state.job.audio_path
+            else "plan"
         ),
-        ["preprocess", "plan"],
+        ["preprocess", "plan", "separate"],
     )
     builder.add_conditional_edges(
         "preprocess",
@@ -730,10 +795,13 @@ def build_graph(
             "plan"
             if any(i.kind not in INFO_KINDS for i in state.issues)
             and state.round < context.settings.max_plan_rounds
+            else "pause"
+            if state.review
             else "separate"
         ),
-        ["plan", "separate"],
+        ["plan", "separate", "pause"],
     )
+    builder.add_edge("pause", END)
     builder.add_edge("separate", "residual")
     builder.add_edge("residual", "finish")
     builder.add_edge("finish", END)
@@ -747,6 +815,9 @@ def analyze(
     ctx: Context,
     on_finish: Callable[[], None] = lambda: None,
     method: Literal["separate", "generate"] | None = "separate",
+    *,
+    review: bool = False,
+    resume: bool = False,
 ) -> Job:
     """Run the shared graph and release the API lock before publishing completion."""
     finished = False
@@ -759,7 +830,7 @@ def analyze(
 
     try:
         build_graph(ctx, on_finish=finish).invoke(
-            {"job": job, "method": method},
+            {"job": job, "method": method, "review": review, "resume": resume},
         )
     except Exception as exc:
         error = str(exc)
@@ -812,6 +883,10 @@ def reseparation_plan(source: Source, cmd: Reseparate) -> SourcePlan:
 
 
 def check_command(job: Job, cmd: Command) -> None:
+    if job.state == "review" and isinstance(
+        cmd, (Reseparate, Generate, AddSource, Render)
+    ):
+        raise ValueError("finish the plan review first")
     """Raise KeyError or ValueError if cmd is invalid; never mutates job."""
     if isinstance(cmd, AddSource):
         if job.silent and cmd.method == "separate":

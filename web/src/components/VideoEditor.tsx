@@ -14,6 +14,7 @@ import Inspector, { EdgePopover } from "./Inspector";
 import NewTrackPanel from "./NewTrackPanel";
 import PipelineBoard from "./PipelineBoard";
 import PlanPanel from "./PlanPanel";
+import ReviewPanel from "./ReviewPanel";
 import SelectedTrackPanel from "./SelectedTrackPanel";
 import Stage from "./Stage";
 import Timeline from "./Timeline";
@@ -202,7 +203,9 @@ export default function VideoEditor({ job, busy, run, receive }: VideoEditorProp
         />
       </section>
       <aside className="side">
-        {draft ? (
+        {job.state === "review" ? (
+          <ReviewPanel busy={busy} job={job} key={`review-${job.version}`} onSeek={(t) => engine?.seek(t)} receive={receive} run={run} time={time} />
+        ) : draft ? (
           <NewTrackPanel
             disabled={disabled}
             job={job}
@@ -238,7 +241,7 @@ export default function VideoEditor({ job, busy, run, receive }: VideoEditorProp
             row={selectedRow}
           />
         ) : null}
-        <PlanPanel job={job} onSeek={(t) => engine?.seek(t)} />
+        {job.state === "review" ? null : <PlanPanel job={job} onSeek={(t) => engine?.seek(t)} />}
       </aside>
       <EditBar
         disabled={disabled}

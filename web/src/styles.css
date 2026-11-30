@@ -390,3 +390,13 @@ dialog.drawer::backdrop { background: rgba(0, 0, 0, 0.5); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .nlchip { min-height: 28px; padding: 0 10px; background: var(--bg); border: 1px solid var(--ctl-border); border-radius: 14px; color: var(--text); cursor: pointer; }
 .nlbar-wrap .hint { color: var(--muted); font-size: 0.75rem; }
+
+/* Plan review (job.state "review") */
+.review-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.review-item { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line, #333); border-radius: 8px; }
+.review-item label { display: grid; gap: 4px; font-size: 12px; }
+.review-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.4fr); gap: 8px; }
+.review-spans ul { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 4px; }
+.review-spans li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.review-spans input[type="number"] { width: 5.5em; }

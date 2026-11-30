@@ -119,7 +119,8 @@ class Job(Model):
     steps: list[StepStatus] = Field(default_factory=list)
     outputs: RenderOutput | None = None
     # "new": uploaded and preprocessed, waiting for the user to pick a method.
-    state: Literal["new", "running", "ready", "failed"] = "running"
+    # "review": planned and validated, waiting for the user to edit and continue.
+    state: Literal["new", "running", "review", "ready", "failed"] = "running"
     method: Literal["separate", "generate"] | None = None
     version: int = 0
     error: str | None = None

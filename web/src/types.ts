@@ -70,7 +70,7 @@ export interface Job {
   plan_issues: PlanIssue[];
   steps: StepStatus[];
   outputs: RenderOutput | null;
-  state: "new" | "running" | "ready" | "failed";
+  state: "new" | "running" | "review" | "ready" | "failed";
   method: Method | null;
   version: number;
   error: string | null;

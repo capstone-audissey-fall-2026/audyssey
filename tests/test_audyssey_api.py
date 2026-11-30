@@ -77,6 +77,68 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["sources"][0]["gain"], 0.5)
 
+    def test_review_pauses_then_runs_the_edited_plan(self):
+        job_id = self.upload()
+        self.wait(job_id, "new")
+        response = self.client.post(
+            f"/api/jobs/{job_id}/start", json={"method": "separate", "review": True}
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        job = self.wait(job_id, "review")
+        self.assertEqual(len(job["sources"]), 3)
+        self.assertTrue(all(s["track_path"] is None for s in job["sources"]))
+        first, _, third = job["sources"]
+        edited = [
+            {"id": first["id"], "origin": "separated",
+             "plan": {**first["plan"], "description": "edited sound",
+                      "spans": [{"start": 0.5, "end": 1.5}]}},
+            {"id": third["id"], "origin": "generated", "plan": third["plan"]},
+            {"origin": "separated",
+             "plan": {"name": "added", "kind": "sfx", "description": "new sound",
+                      "spans": [{"start": 1, "end": 2}]}},
+        ]
+        response = self.client.post(f"/api/jobs/{job_id}/plan", json={"sources": edited})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["state"], "review")
+        response = self.client.post(f"/api/jobs/{job_id}/continue")
+        self.assertEqual(response.status_code, 200, response.text)
+        job = self.wait(job_id, "ready")
+        self.assertEqual(
+            # The stub judge rejects character_a once and refines its description.
+            [(s["plan"]["description"].removesuffix(" (refined)"), s["origin"])
+             for s in job["sources"]],
+            [("edited sound", "separated"), (third["plan"]["description"], "generated"),
+             ("new sound", "separated")],
+        )
+        self.assertEqual(job["sources"][0]["plan"]["spans"], [{"start": 0.5, "end": 1.5}])
+        self.assertEqual(job["sources"][2]["id"], "s4")
+        self.assertTrue(all(s["track_path"] for s in job["sources"]))
+        self.assertEqual(self.client.post(f"/api/jobs/{job_id}/continue").status_code, 409)
+
+    def test_review_rejects_invalid_plans(self):
+        job_id = self.upload()
+        self.wait(job_id, "new")
+        self.client.post(f"/api/jobs/{job_id}/start", json={"method": "separate", "review": True})
+        job = self.wait(job_id, "review")
+        plan = job["sources"][0]["plan"]
+        cases = {
+            "empty": [],
+            "beyond the clip": [{"plan": {**plan, "spans": [{"start": 0, "end": 99}]}}],
+            "duplicate names": [{"plan": plan}, {"plan": plan}],
+        }
+        for label, sources in cases.items():
+            with self.subTest(label):
+                response = self.client.post(f"/api/jobs/{job_id}/plan", json={"sources": sources})
+                self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(len(self.client.get(f"/api/jobs/{job_id}").json()["sources"]), 3)
+
+    def test_plan_edit_needs_review_state(self):
+        job = self.ready()
+        response = self.client.post(
+            f"/api/jobs/{job['id']}/plan", json={"sources": [{"plan": job["sources"][0]["plan"]}]}
+        )
+        self.assertEqual(response.status_code, 422)
+
     def test_start_twice_is_rejected(self):
         job = self.ready()
         response = self.client.post(f"/api/jobs/{job['id']}/start", json={"method": "separate"})

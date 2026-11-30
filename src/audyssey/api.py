@@ -24,7 +24,13 @@ from audyssey.contracts import (
     Reseparate,
     parse_command,
 )
-from audyssey.graph import Context, analyze, handle_command
+from audyssey.graph import (
+    Context,
+    ReviewedSource,
+    analyze,
+    apply_review,
+    handle_command,
+)
 from audyssey.media import MediaError, check_upload
 from audyssey.settings import Settings
 from audyssey.store import JobStore
@@ -110,8 +116,49 @@ def create_app(
             raise HTTPException(409, "job is busy")
         job.state = "running"
         snapshot = ctx.store.save(job).model_copy(deep=True)
+        # review=true stops after planning and validation (state "review").
+        review = bool(data.get("review"))
         Thread(
-            target=analyze, args=(job, ctx, lock.release, method), daemon=True
+            target=analyze,
+            args=(job, ctx, lock.release, method),
+            kwargs={"review": review},
+            daemon=True,
+        ).start()
+        return snapshot
+
+    @app.post("/api/jobs/{job_id}/plan")
+    def save_plan(
+        job_id: str, sources: list[ReviewedSource] = Body(..., embed=True)
+    ) -> Job:
+        """Replace the planned sources while the job waits for review."""
+        job = jobs.setdefault(job_id, load(job_id))
+        lock = locks.setdefault(job_id, Lock())
+        if not lock.acquire(blocking=False):
+            raise HTTPException(409, "job is busy")
+        try:
+            apply_review(job, sources)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        finally:
+            lock.release()
+        return ctx.store.save(job).model_copy(deep=True)
+
+    @app.post("/api/jobs/{job_id}/continue")
+    def continue_job(job_id: str) -> Job:
+        """Run separation and generation on the reviewed plan."""
+        job = jobs.setdefault(job_id, load(job_id))
+        if job.state != "review":
+            raise HTTPException(409, "job is not waiting for plan review")
+        lock = locks.setdefault(job_id, Lock())
+        if not lock.acquire(blocking=False):
+            raise HTTPException(409, "job is busy")
+        job.state = "running"
+        snapshot = ctx.store.save(job).model_copy(deep=True)
+        Thread(
+            target=analyze,
+            args=(job, ctx, lock.release, job.method or "separate"),
+            kwargs={"resume": True},
+            daemon=True,
         ).start()
         return snapshot
 

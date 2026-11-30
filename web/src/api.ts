@@ -35,7 +35,10 @@ export const uploadVideo = (file: File | Blob) => {
   form.append("file", file);
   return request<Job>("/api/jobs", { method: "POST", body: form });
 };
-export const startJob = (id: string, method: Method) => post<Job>(`/api/jobs/${id}/start`, { method });
+export const startJob = (id: string, method: Method, review = false) => post<Job>(`/api/jobs/${id}/start`, { method, review });
+export interface ReviewedSource { id?: string; origin: "separated" | "generated"; plan: Job["sources"][number]["plan"] }
+export const savePlan = (id: string, sources: ReviewedSource[]) => post<Job>(`/api/jobs/${id}/plan`, { sources });
+export const continueJob = (id: string) => post<Job>(`/api/jobs/${id}/continue`, {});
 export const sendCommand = (id: string, cmd: Command) => post<Job>(`/api/jobs/${id}/commands`, cmd);
 export const getTrace = (id: string) => request<TraceCall[]>(`/api/jobs/${id}/trace`);
 export const getSystem = () => request<Lane[]>("/api/system");

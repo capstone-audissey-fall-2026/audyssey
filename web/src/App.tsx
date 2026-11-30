@@ -9,6 +9,7 @@ import type { Job, Method } from "./types";
 export default function App() {
   const { job, busy, error, follow, run, receive } = useJob();
   const [method, setMethod] = useState<Method>("separate");
+  const [review, setReview] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [projects, setProjects] = useState<Job[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -50,7 +51,7 @@ export default function App() {
 
   const start = () => {
     if (!job) return;
-    void run("start", () => startJob(job.id, job.silent ? "generate" : method)).then((next) => next && receive(next));
+    void run("start", () => startJob(job.id, job.silent ? "generate" : method, review)).then((next) => next && receive(next));
   };
 
   const exportMix = () => {
@@ -72,6 +73,8 @@ export default function App() {
         error={error}
         method={method}
         onMethodChange={setMethod}
+        review={review}
+        onReviewChange={setReview}
         onOpen={() => {
           setUploadError(null);
           setDialogOpen(true);

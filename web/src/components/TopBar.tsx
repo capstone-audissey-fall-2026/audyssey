@@ -8,6 +8,8 @@ interface TopBarProps {
   error: string | null;
   method: Method; // the choice before the job starts
   onMethodChange: (method: Method) => void;
+  review: boolean; // stop after planning so the user can edit the plan
+  onReviewChange: (review: boolean) => void;
   onOpen: () => void;
   onStart: () => void;
   onExport: () => void;
@@ -19,7 +21,7 @@ const METHODS = [
   { method: "separate", label: "Separate" },
 ] as const;
 
-export default function TopBar({ job, busy, error, method, onMethodChange, onOpen, onStart, onExport }: TopBarProps) {
+export default function TopBar({ job, busy, error, method, onMethodChange, review, onReviewChange, onOpen, onStart, onExport }: TopBarProps) {
   const status = error ? { tone: "fail" as const, text: error, progress: null } : statusLine(job, busy);
   const choosing = job?.state === "new";
   const chosen: Method = job?.silent ? "generate" : method;
@@ -70,6 +72,10 @@ export default function TopBar({ job, busy, error, method, onMethodChange, onOpe
               );
             })}
           </div>
+          <label className="review-pick">
+            <input checked={review} disabled={busy !== null} onChange={(e) => onReviewChange(e.target.checked)} type="checkbox" />
+            Review plan first
+          </label>
           {job.silent ? (
             <span className="mode-why" id="no-audio-why">
               No original audio to separate.
