@@ -116,6 +116,11 @@ class Settings(BaseSettings):
     sam_audio_predict_spans: bool = False
     sam_audio_batch_size: int = Field(default=1, ge=1, le=SAM_AUDIO_MAX_BATCH_SIZE)
     sam_audio_allow_tf32: bool = False
+    # Seconds added around each span when separating only the spans; unset separates the
+    # whole mono with the spans as anchors.
+    sam_audio_crop_padding_s: float | None = Field(default=None, ge=0, le=5)
+    # ODE solver steps (midpoint). 16 is SAM Audio's default.
+    sam_audio_ode_steps: int = Field(default=16, ge=1, le=64)
     # Reranking (candidates > 1) only: CLAP and ImageBind checkpoint files. Empty CLAP
     # uses the cached lukewys/laion_clap 630k-best.pt; empty ImageBind disables the
     # visual ranker, so masked videos fall back to the text rankers (CLAP + Judge).

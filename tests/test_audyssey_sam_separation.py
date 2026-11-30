@@ -14,6 +14,8 @@ from audyssey.media import read_wav, write_wav
 from audyssey.tools.separation import real
 from tests.sam_audio_fakes import Tensor, fake_runtime
 
+ODE16 = {'method': 'midpoint', 'options': {'step_size': 1 / 16}}
+
 
 class SamSeparationTests(unittest.TestCase):
     def setUp(self):
@@ -48,14 +50,14 @@ class SamSeparationTests(unittest.TestCase):
         self.assertNotIn('masked_videos', args)
         np.testing.assert_array_equal(args['audios'][0].data, np.ones((1, 100)))
         self.batch.to.assert_called_once_with('cpu')
-        self.model.separate.assert_called_once_with(self.batch, reranking_candidates=1, predict_spans=False)
+        self.model.separate.assert_called_once_with(self.batch, ode_opt=ODE16, reranking_candidates=1, predict_spans=False)
         np.testing.assert_array_equal(read_wav(self.root / 'track.wav'), np.full((100, 1), 0.5))
 
     def test_separate_without_spans_uses_no_anchors(self):
         with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_PREDICT_SPANS='true', AUDYSSEY_SAM_AUDIO_RERANKING_CANDIDATES='3'):
             self.separate()
         self.assertIsNone(self.processor.call_args.kwargs['anchors'])
-        self.model.separate.assert_called_once_with(self.batch, reranking_candidates=3, predict_spans=True)
+        self.model.separate.assert_called_once_with(self.batch, ode_opt=ODE16, reranking_candidates=3, predict_spans=True)
 
     def test_separate_writes_same_length_mono_48k(self):
         for length in (80, 120):
@@ -119,7 +121,7 @@ class SamSeparationTests(unittest.TestCase):
         self.assertEqual(kwargs['text_ranker']['rankers']['judge'][0]['checkpoint_or_model_id'], 'mrfakename/sam-audio-judge')
         self.assertEqual(kwargs['visual_ranker'], {'kind': 'imagebind', 'checkpoint': '/ckpt/imagebind_huge.pth'})
         self.assertIsNone(kwargs['span_predictor'])
-        self.model.separate.assert_called_once_with(self.batch, reranking_candidates=4, predict_spans=False)
+        self.model.separate.assert_called_once_with(self.batch, ode_opt=ODE16, reranking_candidates=4, predict_spans=False)
 
     def test_missing_gpu_env_message(self):
         with patch.dict(sys.modules, torch=None, sam_audio=None):
@@ -194,3 +196,73 @@ class SamSeparationTests(unittest.TestCase):
         self.assertEqual([c.args[0] for c in precision_calls], ["high", "highest"] * 6)
         for i, out in enumerate(outs):
             np.testing.assert_array_equal(read_wav(out), i)
+
+
+class SamCropTests(unittest.TestCase):
+    """Crop mode: only the padded spans go to SAM Audio, placed back on a silent track."""
+
+    separate = SamSeparationTests.separate
+
+    def setUp(self):
+        SamSeparationTests.setUp(self)
+        # One second whose sample values are their own index, so slices are checkable.
+        self.mono = write_wav(self.root / 'mono.wav', np.arange(48000, dtype=np.float32).reshape(-1, 1) / 48000)
+
+        def separate(batch, **kwargs):
+            audios = self.processor.call_args.kwargs['audios']
+            return SimpleNamespace(target=[Tensor(np.full(a.data.shape[-1], i + 1.0)) for i, a in enumerate(audios)])
+
+        self.model.separate.side_effect = separate
+
+    def test_default_ode_matches_sam_audio_default_and_steps_are_configurable(self):
+        self.separate()
+        self.assertEqual(self.model.separate.call_args.kwargs['ode_opt'], ODE16)
+        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_ODE_STEPS='4'):
+            self.separate()
+        self.assertEqual(self.model.separate.call_args.kwargs['ode_opt']['options'], {'step_size': 0.25})
+
+    def test_crop_sends_merged_padded_spans_without_anchors(self):
+        self.plan.spans = [Span(start=0.2, end=0.3), Span(start=0.32, end=0.4)]
+        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_CROP_PADDING_S='0.05',
+                        AUDYSSEY_SAM_AUDIO_PREDICT_SPANS='true'):
+            track = read_wav(self.separate())
+        args = self.processor.call_args.kwargs
+        self.assertIsNone(args['anchors'])
+        self.assertFalse(self.model.separate.call_args.kwargs['predict_spans'])
+        # 0.15-0.35 and 0.27-0.45 overlap, so one crop 0.15-0.45 s.
+        np.testing.assert_allclose(args['audios'][0].data[0], np.arange(7200, 21600) / 48000, atol=1e-6)
+        self.assertEqual(track.shape, (48000, 1))
+        np.testing.assert_array_equal(track[7200:21600], 1)
+        self.assertEqual(np.count_nonzero(track), 14400)
+
+    def test_crop_without_spans_uses_whole_audio(self):
+        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_CROP_PADDING_S='0.5'):
+            track = read_wav(self.separate())
+        self.assertEqual(self.processor.call_args.kwargs['audios'][0].data.shape[-1], 48000)
+        np.testing.assert_array_equal(track, 1)
+
+    def test_visual_prompt_keeps_whole_audio_with_anchors(self):
+        self.plan.spans = [Span(start=0.2, end=0.3)]
+        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_CROP_PADDING_S='0.5'):
+            self.separate(video=self.root / 'masked.mp4')
+        args = self.processor.call_args.kwargs
+        self.assertEqual(args['anchors'], [[['+', 0.2, 0.3]]])
+        self.assertEqual(args['audios'][0].data.shape[-1], 48000)
+
+    def test_crop_batches_only_crops_of_similar_length(self):
+        plans = [
+            self.plan.model_copy(update={'description': 'long', 'spans': [Span(start=0.0, end=0.5)]}),
+            self.plan.model_copy(update={'description': 'short', 'spans': [Span(start=0.6, end=0.7)]}),
+            self.plan.model_copy(update={'description': 'near', 'spans': [Span(start=0.8, end=0.92)]}),
+        ]
+        outs = [self.root / f'{i}.wav' for i in range(3)]
+        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_CROP_PADDING_S='0', AUDYSSEY_SAM_AUDIO_BATCH_SIZE='4'):
+            self.assertEqual(real.separate_batch(self.mono, plans, outs, 1), outs)
+        groups = [c.kwargs['descriptions'] for c in self.processor.call_args_list]
+        # Sorted by length: 0.1 s and 0.12 s share a batch; 0.5 s is more than 4/3 longer.
+        self.assertEqual(groups, [['short', 'near'], ['long']])
+        tracks = [read_wav(out) for out in outs]
+        np.testing.assert_array_equal(tracks[0][:24000], 1)
+        np.testing.assert_array_equal(tracks[1][28800:33600], 1)
+        np.testing.assert_array_equal(tracks[2][38400:44160], 2)
+        self.assertEqual([np.count_nonzero(t) for t in tracks], [24000, 4800, 5760])
