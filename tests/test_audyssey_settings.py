@@ -109,6 +109,15 @@ class SettingsTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             Settings(sam_audio_reranking_candidates=0)
 
+    def test_sam_audio_batch_size_is_one_or_two(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(Settings().sam_audio_batch_size, 2)
+        for size in (1, 2):
+            self.assertEqual(Settings(sam_audio_batch_size=size).sam_audio_batch_size, size)
+        for size in (0, 3, 32):
+            with self.subTest(size=size), self.assertRaises(ValidationError):
+                Settings(sam_audio_batch_size=size)
+
     def test_grounding_defaults_and_environment(self):
         defaults = Settings()
         self.assertEqual((defaults.grounder, defaults.grounding_url, defaults.sam3_model, defaults.sam3_device),

@@ -28,9 +28,11 @@ def _load():
     # rebuild them via config overrides; they are not in the checkpoint, so loading
     # stays strict.
     overrides: dict[str, object] = {}
+    model_class = sam.SAMAudio
     if settings.sam_audio_reranking_candidates == 1:
         overrides.update(visual_ranker=None, text_ranker=None)
     else:
+        model_class = _model_class(sam, torch)
         # Same ensemble as the released configs, but the Judge ranker uses our
         # configured Judge (official or mirror) instead of the hardcoded official repo.
         clap = settings.sam_audio_clap_checkpoint or None
@@ -53,10 +55,18 @@ def _load():
         )
     if not settings.sam_audio_predict_spans:
         overrides["span_predictor"] = None
-    model = sam.SAMAudio.from_pretrained(settings.sam_audio_model, **overrides)
+    model = model_class.from_pretrained(settings.sam_audio_model, **overrides)
     model = model.to(settings.sam_audio_device).eval()
     processor = sam.SAMAudioProcessor.from_pretrained(settings.sam_audio_model)
     return torch, model, processor
+
+
+def _model_class(sam, torch):
+    from .winner_decode import winner_decode_model
+
+    return winner_decode_model(
+        sam.SAMAudio, torch, import_module("sam_audio.model.model").SeparationResult
+    )
 
 
 def _ode_opt(settings: Settings) -> dict[str, object]:
@@ -170,14 +180,22 @@ def _separate_crops(
         ),
         key=lambda crop: crop[2] - crop[1],
     )
+    if not crops:
+        return tracks
+    predict_for = [
+        settings.sam_audio_predict_spans and not plan.spans for plan in plans
+    ]
     torch, _, _ = _load()
     batch_size = settings.sam_audio_batch_size
     offset = 0
     while offset < len(crops):
         group = [crops[offset]]
         shortest = crops[offset][2] - crops[offset][1]
+        predict_spans = predict_for[crops[offset][0]]
         for crop in crops[offset + 1 : offset + batch_size]:
-            if shortest < 0.75 * (crop[2] - crop[1]):
+            if predict_for[crop[0]] != predict_spans or shortest < 0.75 * (
+                crop[2] - crop[1]
+            ):
                 break
             group.append(crop)
         try:
@@ -187,6 +205,7 @@ def _separate_crops(
                 [plans[index].description for index, _, _ in group],
                 None,
                 attempt,
+                predict_spans=predict_spans,
             )
         except torch.cuda.OutOfMemoryError:
             if len(group) == 1:
