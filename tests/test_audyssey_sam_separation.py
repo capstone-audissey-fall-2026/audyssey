@@ -14,7 +14,7 @@ from audyssey.media import read_wav, write_wav
 from audyssey.tools.separation import real
 from tests.sam_audio_fakes import Tensor, fake_runtime
 
-ODE16 = {'method': 'midpoint', 'options': {'step_size': 1 / 16}}
+ODE2 = {'method': 'midpoint', 'options': {'step_size': 0.5}}
 
 
 class SamSeparationTests(unittest.TestCase):
@@ -34,6 +34,9 @@ class SamSeparationTests(unittest.TestCase):
         modules = patch.dict(sys.modules, torch=self.torch, sam_audio=self.sam)
         modules.start()
         self.addCleanup(modules.stop)
+        winner_model = patch.object(real, '_model_class', return_value=self.sam.SAMAudio)
+        self.winner_model = winner_model.start()
+        self.addCleanup(winner_model.stop)
         if hasattr(real, '_load'):
             real._load.cache_clear()
             self.addCleanup(real._load.cache_clear)
@@ -43,21 +46,22 @@ class SamSeparationTests(unittest.TestCase):
 
     def test_separate_passes_description_and_span_anchors(self):
         self.plan.spans = [Span(start=0, end=0.001), Span(start=0.001, end=0.002)]
-        self.separate()
+        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_CROP_PADDING_S=''):
+            self.separate()
         args = self.processor.call_args.kwargs
         self.assertEqual(args['descriptions'], ['a voice'])
         self.assertEqual(args['anchors'], [[['+', 0.0, 0.001], ['+', 0.001, 0.002]]])
         self.assertNotIn('masked_videos', args)
         np.testing.assert_array_equal(args['audios'][0].data, np.ones((1, 100)))
         self.batch.to.assert_called_once_with('cpu')
-        self.model.separate.assert_called_once_with(self.batch, ode_opt=ODE16, reranking_candidates=1, predict_spans=False)
+        self.model.separate.assert_called_once_with(self.batch, ode_opt=ODE2, reranking_candidates=1, predict_spans=False)
         np.testing.assert_array_equal(read_wav(self.root / 'track.wav'), np.full((100, 1), 0.5))
 
     def test_separate_without_spans_uses_no_anchors(self):
         with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_PREDICT_SPANS='true', AUDYSSEY_SAM_AUDIO_RERANKING_CANDIDATES='3'):
             self.separate()
         self.assertIsNone(self.processor.call_args.kwargs['anchors'])
-        self.model.separate.assert_called_once_with(self.batch, ode_opt=ODE16, reranking_candidates=3, predict_spans=True)
+        self.model.separate.assert_called_once_with(self.batch, ode_opt=ODE2, reranking_candidates=3, predict_spans=True)
 
     def test_separate_writes_same_length_mono_48k(self):
         for length in (80, 120):
@@ -92,12 +96,14 @@ class SamSeparationTests(unittest.TestCase):
         self.sam.SAMAudio.from_pretrained.assert_called_once_with(
             'facebook/sam-audio-large-tv', visual_ranker=None, text_ranker=None, span_predictor=None
         )
+        self.winner_model.assert_not_called()
 
     def test_reranking_builds_rankers_from_our_settings(self):
         # With several candidates SAMAudio needs its rankers; point the Judge ranker at our
         # configured Judge (official or mirror) instead of the hardcoded official repo.
         with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_PREDICT_SPANS='true', AUDYSSEY_SAM_AUDIO_RERANKING_CANDIDATES='3'):
             self.separate()
+        self.winner_model.assert_called_once_with(self.sam, self.torch)
         self.sam.SAMAudio.from_pretrained.assert_called_once_with(
             'facebook/sam-audio-large-tv',
             text_ranker={'kind': 'ensemble', 'rankers': {
@@ -121,7 +127,7 @@ class SamSeparationTests(unittest.TestCase):
         self.assertEqual(kwargs['text_ranker']['rankers']['judge'][0]['checkpoint_or_model_id'], 'mrfakename/sam-audio-judge')
         self.assertEqual(kwargs['visual_ranker'], {'kind': 'imagebind', 'checkpoint': '/ckpt/imagebind_huge.pth'})
         self.assertIsNone(kwargs['span_predictor'])
-        self.model.separate.assert_called_once_with(self.batch, ode_opt=ODE16, reranking_candidates=4, predict_spans=False)
+        self.model.separate.assert_called_once_with(self.batch, ode_opt=ODE2, reranking_candidates=4, predict_spans=False)
 
     def test_missing_gpu_env_message(self):
         with patch.dict(sys.modules, torch=None, sam_audio=None):
@@ -143,7 +149,8 @@ class SamSeparationTests(unittest.TestCase):
         self.model.separate.return_value = SimpleNamespace(
             target=[Tensor(np.ones(100)), Tensor(np.full(100, 2))]
         )
-        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_BATCH_SIZE="32"):
+        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_BATCH_SIZE="2",
+                        AUDYSSEY_SAM_AUDIO_CROP_PADDING_S=""):
             self.assertEqual(real.separate_batch(self.mono, [self.plan, other], outs, 1), outs)
         args = self.processor.call_args.kwargs
         self.assertEqual(args["descriptions"], ["a voice", "rushing wind"])
@@ -157,7 +164,8 @@ class SamSeparationTests(unittest.TestCase):
         self.plan.spans = [Span(start=0.0001, end=0.0005)]
         other = SourcePlan(name="wind", kind="ambience", description="rushing wind")
         self.model.separate.return_value = SimpleNamespace(target=[Tensor(np.ones(100))])
-        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_BATCH_SIZE="4",
+        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_BATCH_SIZE="2",
+                        AUDYSSEY_SAM_AUDIO_CROP_PADDING_S="",
                         AUDYSSEY_SAM_AUDIO_PREDICT_SPANS="true"):
             real.separate_batch(
                 self.mono, [self.plan, other], [self.root / "a.wav", self.root / "b.wav"], 1
@@ -176,24 +184,25 @@ class SamSeparationTests(unittest.TestCase):
         self.torch.get_float32_matmul_precision = Mock(return_value="highest")
         self.torch.set_float32_matmul_precision = Mock()
         calls = []
-        plans = [self.plan.model_copy(update={"description": str(i)}) for i in range(32)]
+        plans = [self.plan.model_copy(update={"description": str(i)}) for i in range(4)]
         outs = [self.root / f"{i}.wav" for i in range(len(plans))]
 
         def infer(*args, **kwargs):
             descriptions = self.processor.call_args.kwargs["descriptions"]
             calls.append(len(descriptions))
-            if len(descriptions) > 8:
+            if len(descriptions) > 1:
                 raise OutOfMemoryError()
             return SimpleNamespace(target=[Tensor(np.full(100, int(s))) for s in descriptions])
 
         self.model.separate.side_effect = infer
-        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_BATCH_SIZE="32",
+        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_BATCH_SIZE="2",
+                        AUDYSSEY_SAM_AUDIO_CROP_PADDING_S="",
                         AUDYSSEY_SAM_AUDIO_DEVICE="cuda", AUDYSSEY_SAM_AUDIO_ALLOW_TF32="true"):
             real.separate_batch(self.mono, plans, outs, 1)
-        self.assertEqual(calls, [32, 16, 8, 8, 8, 8])
-        self.assertEqual(self.torch.cuda.empty_cache.call_count, 2)
+        self.assertEqual(calls, [2, 1, 1, 1, 1])
+        self.torch.cuda.empty_cache.assert_called_once_with()
         precision_calls = self.torch.set_float32_matmul_precision.call_args_list
-        self.assertEqual([c.args[0] for c in precision_calls], ["high", "highest"] * 6)
+        self.assertEqual([c.args[0] for c in precision_calls], ["high", "highest"] * 5)
         for i, out in enumerate(outs):
             np.testing.assert_array_equal(read_wav(out), i)
 
@@ -214,9 +223,9 @@ class SamCropTests(unittest.TestCase):
 
         self.model.separate.side_effect = separate
 
-    def test_default_ode_matches_sam_audio_default_and_steps_are_configurable(self):
+    def test_default_ode_uses_two_steps_and_steps_are_configurable(self):
         self.separate()
-        self.assertEqual(self.model.separate.call_args.kwargs['ode_opt'], ODE16)
+        self.assertEqual(self.model.separate.call_args.kwargs['ode_opt'], ODE2)
         with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_ODE_STEPS='4'):
             self.separate()
         self.assertEqual(self.model.separate.call_args.kwargs['ode_opt']['options'], {'step_size': 0.25})
@@ -241,6 +250,22 @@ class SamCropTests(unittest.TestCase):
         self.assertEqual(self.processor.call_args.kwargs['audios'][0].data.shape[-1], 48000)
         np.testing.assert_array_equal(track, 1)
 
+    def test_default_crop_adds_point_seven_seconds_of_context(self):
+        self.plan.spans = [Span(start=0.8, end=0.9)]
+        track = read_wav(self.separate())
+        args = self.processor.call_args.kwargs
+        self.assertIsNone(args['anchors'])
+        np.testing.assert_array_equal(args['audios'][0].data[0], read_wav(self.mono)[4800:, 0])
+        self.assertEqual(np.count_nonzero(track), 43200)
+
+    def test_crop_batches_keep_unspanned_inputs_eligible_for_span_prediction(self):
+        anchored = self.plan.model_copy(update={'spans': [Span(start=0.0, end=1.0)]})
+        unspanned = self.plan.model_copy(update={'description': 'wind'})
+        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_PREDICT_SPANS='true'):
+            real.separate_batch(self.mono, [anchored, unspanned], [self.root / 'a.wav', self.root / 'b.wav'], 1)
+        self.assertEqual([call.kwargs['descriptions'] for call in self.processor.call_args_list], [['a voice'], ['wind']])
+        self.assertEqual([call.kwargs['predict_spans'] for call in self.model.separate.call_args_list], [False, True])
+
     def test_visual_prompt_keeps_whole_audio_with_anchors(self):
         self.plan.spans = [Span(start=0.2, end=0.3)]
         with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_CROP_PADDING_S='0.5'):
@@ -256,7 +281,7 @@ class SamCropTests(unittest.TestCase):
             self.plan.model_copy(update={'description': 'near', 'spans': [Span(start=0.8, end=0.92)]}),
         ]
         outs = [self.root / f'{i}.wav' for i in range(3)]
-        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_CROP_PADDING_S='0', AUDYSSEY_SAM_AUDIO_BATCH_SIZE='4'):
+        with patch.dict(os.environ, AUDYSSEY_SAM_AUDIO_CROP_PADDING_S='0'):
             self.assertEqual(real.separate_batch(self.mono, plans, outs, 1), outs)
         groups = [c.kwargs['descriptions'] for c in self.processor.call_args_list]
         # Sorted by length: 0.1 s and 0.12 s share a batch; 0.5 s is more than 4/3 longer.
@@ -266,3 +291,67 @@ class SamCropTests(unittest.TestCase):
         np.testing.assert_array_equal(tracks[1][28800:33600], 1)
         np.testing.assert_array_equal(tracks[2][38400:44160], 2)
         self.assertEqual([np.count_nonzero(t) for t in tracks], [24000, 4800, 5760])
+class WinnerDecodeTests(unittest.TestCase):
+    def test_only_decodes_the_winning_residual_for_each_input(self):
+        from unittest.mock import Mock
+
+        from audyssey.tools.separation import winner_decode
+
+        class Array(np.ndarray):
+            device = "cpu"
+
+            def transpose(self, first, second):
+                return self.swapaxes(first, second)
+
+            def argmax(self, dim):
+                return super().argmax(axis=dim)
+
+            def contiguous(self):
+                return np.ascontiguousarray(self)
+
+            def to(self, device):
+                return self
+
+        # Two input clips with eight candidates each. Each channel identifies
+        # its candidate so the decoder's actual input can be checked.
+        features = np.arange(32).reshape(16, 1, 2).view(Array)
+        scores = np.zeros((2, 8)).view(Array)
+        scores[0, 3] = scores[1, 6] = 1
+        decode = Mock(side_effect=lambda rows: rows.reshape(len(rows), -1))
+        solve = Mock(return_value=[features])
+        torch = SimpleNamespace(
+            randn_like=lambda audio: np.zeros_like(audio),
+            tensor=lambda values, device: np.array(values),
+            arange=lambda size, device: np.arange(size),
+        )
+
+        class Base:
+            visual_ranker = None
+            text_ranker = Mock(return_value=scores)
+            audio_codec = SimpleNamespace(
+                decode=decode, feature_idx_to_wav_idx=lambda sizes: sizes, sample_rate=48000
+            )
+
+            def _get_forward_args(self, batch, candidates):
+                return {"audio_features": features}
+
+            def unbatch(self, rows, sizes):
+                return [row[..., :size] for row, size in zip(rows, sizes, strict=True)]
+
+        batch = SimpleNamespace(
+            sizes=[1, 1], audios=[np.zeros((1, 1))] * 2,
+            descriptions=["voice", "wind"], masked_video=None
+        )
+        # The ranker input uses Tensor.expand, which is equivalent to broadcasting.
+        class Audio(Array):
+            def expand(self, rows, length):
+                return np.broadcast_to(self, (rows, self.shape[1]))
+
+        batch.audios = [audio.view(Audio) for audio in batch.audios]
+        with patch.object(winner_decode, "import_module", return_value=SimpleNamespace(odeint=solve)):
+            model = winner_decode.winner_decode_model(Base, torch, SimpleNamespace)()
+        result = model.separate(batch, ode_opt={}, reranking_candidates=8)
+        self.assertEqual([len(call.args[0]) for call in decode.call_args_list], [16, 2])
+        np.testing.assert_array_equal(decode.call_args_list[1].args[0].ravel(), [7, 29])
+        np.testing.assert_array_equal(np.ravel(result.target), [6, 28])
+        np.testing.assert_array_equal(np.ravel(result.residual), [7, 29])

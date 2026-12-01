@@ -177,7 +177,7 @@ class ToolServerTests(unittest.TestCase):
             np.testing.assert_array_equal(read_wav(outs[1]), 1)
             self.assertEqual(client.post("/separate_batch").status_code, 401)
 
-    def test_batch_accepts_32_source_plans(self):
+    def test_batch_accepts_one_or_two_source_plans(self):
         import json
 
         files = {"mono": self.files["mono"]}
@@ -185,7 +185,7 @@ class ToolServerTests(unittest.TestCase):
         plan = self.plan.model_dump(mode="json")
 
         def separate_batch(mono, plans, outputs, attempt):
-            self.assertEqual(len(plans), 32)
+            self.assertIn(len(plans), (1, 2))
             for out in outputs:
                 out.write_bytes(b"wav")
             return outputs
@@ -193,7 +193,7 @@ class ToolServerTests(unittest.TestCase):
         with patch(
             "audyssey.tools.separation.real.separate_batch", separate_batch
         ), TestClient(create_tool_app(["separation"], "real", "t")) as client:
-            for count, status in ((32, 200), (33, 422)):
+            for count, status in ((0, 422), (1, 200), (2, 200), (3, 422)):
                 response = client.post(
                     "/separate_batch", files=files, headers=headers,
                     data={"plans": json.dumps([plan] * count), "attempt": "1"},

@@ -87,7 +87,7 @@ class GraphTests(unittest.TestCase):
         self.assertTrue((self.directory / job.residual.path).is_file())
 
     def test_batch_judges_and_retries_only_the_failed_source(self):
-        self.ctx.settings.sam_audio_batch_size = 4
+        self.ctx.settings.sam_audio_batch_size = 2
         separate = self.ctx.tools.separate
         batches, singles = [], []
 
@@ -102,8 +102,8 @@ class GraphTests(unittest.TestCase):
 
         self.ctx.tools = replace(self.ctx.tools, separate=single, separate_batch=batch)
         job = graph.analyze(self.job, self.ctx)
-        self.assertEqual(batches, [[source.plan.name for source in job.sources]])
-        self.assertEqual(singles, [(job.sources[0].plan.name, 2)])
+        self.assertEqual(batches, [[source.plan.name for source in job.sources[:2]]])
+        self.assertEqual(singles, [(job.sources[0].plan.name, 2), (job.sources[2].plan.name, 1)])
         batch_calls = [entry for entry in trace.read(self.directory)
                        if entry["tool"] == "separate_batch"]
         self.assertEqual([entry["step"] for entry in batch_calls], ["separate"])
@@ -111,7 +111,7 @@ class GraphTests(unittest.TestCase):
         self.assertTrue(all(source.filter.passed for source in job.sources))
 
     def test_failed_batch_retries_each_source_individually(self):
-        self.ctx.settings.sam_audio_batch_size = 4
+        self.ctx.settings.sam_audio_batch_size = 2
         separate = self.ctx.tools.separate
         singles = []
 
@@ -131,7 +131,8 @@ class GraphTests(unittest.TestCase):
         self.assertTrue(all(source.filter.passed for source in job.sources))
 
     def test_timed_out_batch_fails_its_sources_without_repeating(self):
-        self.ctx.settings.sam_audio_batch_size = 4
+        self.ctx.settings.sam_audio_batch_size = 2
+        separate = self.ctx.tools.separate
         singles = []
 
         def batch(mono, plans, outs, attempt):
@@ -139,13 +140,13 @@ class GraphTests(unittest.TestCase):
 
         def single(mono, plan, video, out, attempt):
             singles.append(plan.name)
-            raise AssertionError("must not repeat a timed-out batch")
+            return separate(mono, plan, video, out, attempt)
 
         self.ctx.tools = replace(self.ctx.tools, separate=single, separate_batch=batch)
         job = graph.analyze(self.job, self.ctx)
-        self.assertEqual(singles, [])
-        self.assertEqual([source.status for source in job.sources], ["failed"] * 3)
-        messages = [s.message for s in job.steps if s.key.startswith("separate:")]
+        self.assertEqual(singles, [job.sources[2].plan.name])
+        self.assertEqual([source.status for source in job.sources], ["failed", "failed", "done"])
+        messages = [s.message for s in job.steps if s.key.startswith("separate:") and s.status == "failed"]
         self.assertTrue(all("ReadTimeout" in message for message in messages))
 
     def test_trim_mutes_outside_spans_and_undo_restores(self):
@@ -268,7 +269,7 @@ class GraphTests(unittest.TestCase):
 
         self.ctx.settings.max_plan_rounds = 1
         separate = Mock(side_effect=AssertionError("unverified sources must not run"))
-        self.ctx.settings.sam_audio_batch_size = 4
+        self.ctx.settings.sam_audio_batch_size = 2
         self.ctx.tools = replace(
             self.ctx.tools,
             validate_plan=lambda video, audio, plans: [

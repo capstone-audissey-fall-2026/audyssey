@@ -360,13 +360,13 @@ real 분리 검수는 오디오를 듣는 검수기(오디오를 지원하는 �
 | `AUDYSSEY_SAM_AUDIO_MODEL` | `facebook/sam-audio-large-tv` | 분리 모델 |
 | `AUDYSSEY_SAM_AUDIO_JUDGE_MODEL` | `facebook/sam-audio-judge` | Judge 모델. 필터링과 후보 고르기에 씀 |
 | `AUDYSSEY_SAM_AUDIO_DEVICE` | `cuda` | 분리와 Judge를 돌릴 장치 |
-| `AUDYSSEY_SAM_AUDIO_RERANKING_CANDIDATES` | `1` | 분리 후보 수. 2 이상이면 그 수만큼 후보를 만들고 CLAP×5 + Judge×1 점수로 하나를 고름 |
+| `AUDYSSEY_SAM_AUDIO_RERANKING_CANDIDATES` | `1` | 분리 후보 수. 2 이상이면 대상 음원을 디코딩해 CLAP×5 + Judge×1 점수로 선택하고, 선택된 후보의 잔여음만 디코딩 |
 | `AUDYSSEY_SAM_AUDIO_CLAP_CHECKPOINT` | 빈 값 | 후보 고르기용 CLAP 파일. 비우면 캐시의 `lukewys/laion_clap` 630k-best |
 | `AUDYSSEY_SAM_AUDIO_IMAGEBIND_CHECKPOINT` | 빈 값 | 시각 힌트 소스의 후보 고르기용 ImageBind 파일. 비우면 쓰지 않음. Compose에서는 파일을 separation 컨테이너에 따로 마운트해야 함 |
 | `AUDYSSEY_SAM_AUDIO_PREDICT_SPANS` | `false` | 구간이 없을 때 모델이 구간을 예측 (span predictor를 GPU에 추가로 올림) |
-| `AUDYSSEY_SAM_AUDIO_BATCH_SIZE` | `1` | 분리 요청당 최대 소스 수 (1–32). CUDA OOM 시 같은 요청에서는 줄어든 크기를 유지. 원격 분리는 앱과 도구 서버에 설정 |
-| `AUDYSSEY_SAM_AUDIO_CROP_PADDING_S` | 빈 값 | 값을 주면 소스의 구간 앞뒤에 그만큼(초) 붙여 잘라낸 오디오만 분리하고(구간 없는 소스는 전체), 분리한 조각을 원래 위치에 놓습니다. 빈 값이면 전체 모노에 구간을 앵커로 줍니다. 시각 힌트 소스는 항상 전체 모노. 배치는 길이가 비슷한 조각(짧은 쪽이 긴 쪽의 75% 이상)끼리만 묶음 |
-| `AUDYSSEY_SAM_AUDIO_ODE_STEPS` | `16` | SAM Audio ODE(midpoint) step 수. 16이 SAM Audio 기본값. 줄이면 빨라지고 Judge 점수가 떨어질 수 있음 |
+| `AUDYSSEY_SAM_AUDIO_BATCH_SIZE` | `2` | 분리 배치 상한(1 또는 2). crop은 짧은 쪽이 긴 쪽의 75% 이상일 때 묶고, CUDA OOM 이후에는 같은 요청의 남은 항목을 1개씩 처리합니다. 원격 분리는 앱과 도구 서버에 설정 |
+| `AUDYSSEY_SAM_AUDIO_CROP_PADDING_S` | `0.7` | 소스 구간 앞뒤에 붙이는 여유(초). 구간을 잘라 분리한 뒤 원래 위치에 놓습니다. 빈 문자열을 지정하면 전체 모노와 구간 앵커를 사용합니다. 구간이 없거나 시각 마스크가 있는 소스는 전체 모노를 사용합니다. |
+| `AUDYSSEY_SAM_AUDIO_ODE_STEPS` | `2` | SAM Audio midpoint ODE 스텝 수. 기본 스텝 크기는 `0.5` |
 | `AUDYSSEY_SAM_AUDIO_ALLOW_TF32` | `false` | SAM Audio의 CUDA FP32 행렬곱에 TF32 허용. 프로세스 전체 설정을 분리 중에만 바꾸므로, 모델 호출이 한 잠금으로 직렬화되는 도구 서버에서 켭니다 |
 | `AUDYSSEY_SAM3_MODEL` / `AUDYSSEY_SAM3_DEVICE` | `facebook/sam3.1` / `cuda` | 그라운딩 모델과 장치 (CUDA 전용) |
 | `AUDYSSEY_SAM3_TRACK_FPS` | `2` | 마스크 추적 fps. `0`이면 원본 fps (24GB GPU에서는 메모리 부족 위험) |

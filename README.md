@@ -27,7 +27,12 @@ uv run audyssey serve
 
 ## Hydrogen AV · SAM Audio 배치 · TF32 (GPU 서버)
 
-Hydrogen은 오디오가 포함된 영상을 받아 분리할 소스를 계획합니다. SAM Audio는 검수를 통과한 소스마다 전체 모노 음원, `description`, 원래 타임스팬 앵커를 받습니다.
+Hydrogen은 오디오가 포함된 영상을 받아 분리할 소스를 계획합니다. SAM Audio는 검수를 통과한 소스를 다음과 같이 분리합니다.
+
+1. **ODE 2스텝**으로 midpoint 적분을 실행합니다.
+2. **후보 디코딩**은 각 후보의 대상 음원을 디코딩해 순위를 매긴 뒤, 소스마다 선택된 후보의 잔여음만 디코딩합니다.
+3. **Crop**은 소스 구간 앞뒤에 기본 0.7초를 붙여 분리하고, 결과를 원본 길이의 트랙에 배치합니다. 시각 마스크가 있는 소스는 전체 모노와 시간 앵커를 사용합니다.
+4. **배치 1·2**는 crop을 길이순으로 정렬해 짧은 쪽이 긴 쪽의 75% 이상일 때 2개를 묶습니다. 길이 차이가 크거나 CUDA OOM이 발생하면 1개씩 처리합니다.
 
 ### 설정 및 실행
 
@@ -40,11 +45,11 @@ AUDYSSEY_PLANNER_BASE_URL=https://openrouter.ai/api/v1
 AUDYSSEY_PLANNER_MODEL=google/gemini-4-hydrogen
 AUDYSSEY_PLANNER_INPUT=video
 AUDYSSEY_PLANNER_VIDEO_AUDIO=true
-AUDYSSEY_SAM_AUDIO_BATCH_SIZE=32
+AUDYSSEY_SAM_AUDIO_BATCH_SIZE=2
 AUDYSSEY_SAM_AUDIO_ALLOW_TF32=true
 ```
 
-이 브랜치에서 도구 서버를 먼저 빌드해 시작하고 앱을 올립니다.
+도구 서버를 먼저 빌드해 시작하고 앱을 올립니다.
 
 ```bash
 docker compose up -d --build separation judge
@@ -61,14 +66,13 @@ docker compose up -d --build main
 |---|---|
 | [Planner 설정 예시](.env.example) | OpenRouter Hydrogen에 오디오 트랙을 포함한 영상을 전달합니다. 기존 프롬프트와 검수 규칙을 사용합니다. 검수기 모델을 따로 지정하지 않으면 Hydrogen을 상속하며, 분리 검수 입력은 기본적으로 오디오입니다. |
 | [분리 그래프](src/audyssey/graph.py) · [도구 서버](src/audyssey/toolserver.py) | 검수를 통과한 소스의 첫 분리 요청을 묶습니다. Judge, 소스 재시도, 시각 마스크 입력은 소스별로 처리합니다. |
-| [SAM Audio](src/audyssey/tools/separation/real.py) | 설정한 수만큼 소스를 배치로 처리합니다. CUDA OOM이 나면 크기를 절반으로 줄여 같은 요청의 남은 소스에 적용합니다. 배치 요청이 실패하면 앱이 소스별 분리로 다시 시도하고, 시간 초과일 때는 같은 작업을 반복하지 않도록 해당 소스를 실패로 표시합니다. TF32를 켜면 SAM Audio 추론의 CUDA FP32 행렬곱에서 이를 허용합니다. |
+| [SAM Audio](src/audyssey/tools/separation/real.py) | 배치 요청이 실패하면 앱이 소스별 분리로 다시 시도하고, 시간 초과일 때는 해당 소스를 실패로 표시합니다. TF32를 켜면 SAM Audio 추론의 CUDA FP32 행렬곱에서 이를 허용합니다. |
 
-설정을 지정하지 않을 때 배치 크기는 `1`, TF32 옵션은 `false`입니다.
+기본 배치 상한은 `2`이고 TF32 기본값은 `false`입니다. ODE와 crop 설정은 [실행 문서](docs/running.md#설정-표)를 참고하세요.
 
-### 검증 결과
+### 기존 RunPod 검증 기록
 
-- RunPod A40에서 `jjangu.mp4`의 Hydrogen AV 플래닝부터 검수, SAM Audio, Judge까지 실행했습니다. 소스 4개를 배치 요청 한 번으로 분리했고, 각 48 kHz WAV가 원본 모노 음원과 같은 469,229샘플인 것을 확인했습니다.
-- 배치 32에서 시작해 CUDA OOM으로 크기를 줄이는 동작은 모의 테스트로 확인했습니다. 실제 A40 실행에서는 소스 4개를 배치했습니다.
+- RunPod A40에서 `jjangu.mp4`의 Hydrogen AV 플래닝부터 검수, SAM Audio, Judge까지 실행했습니다. 분리된 각 48 kHz WAV는 원본 모노 음원과 같은 469,229샘플이었습니다.
 - 로컬 테스트 445개, Ruff, ty, Compose 설정 검사가 통과했습니다. A40 검증은 앱과 원격 도구 서버를 직접 실행했습니다.
 
 ## 폴더
