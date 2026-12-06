@@ -213,6 +213,35 @@ AUDYSSEY_GENERATOR_URL=https://<POD-ID>-8700.proxy.runpod.net
 
 끝나면 `docker compose down`을 실행하고 도구 서버 쪽도 내립니다.
 
+### 3-3. 시연 대비: RunPod Pod 2대 (주 + 예비)
+
+GPU 서버를 쓸 수 없을 때를 대비해 도구 서버 Pod 2대를 띄우고, 한 대는 연결하고 한 대는 예비로 둡니다. 도구 서버 1대가 도구 4개를 모두 처리하므로 2대는 나눠 쓰는 용도가 아니라 교체용입니다. main은 GPU가 필요 없으므로 GPU 서버(접속 가능할 때)나 시연 노트북에서 띄우고, 화면의 **GPU tools** 주소만 바꿔 Pod를 전환합니다.
+
+**알아 둘 제약**
+- **100초 제한:** `*.proxy.runpod.net`은 Cloudflare를 거치며, 100초 안에 응답이 없으면 524로 끊습니다([Expose ports](https://docs.runpod.io/pods/configuration/expose-ports)). main은 도구 요청 하나를 끝날 때까지 기다리고(`AUDYSSEY_REMOTE_TIMEOUT_S`, 기본 600초) 생성 모델은 첫 요청 때 불러오므로, Pod를 띄운 직후의 첫 작업이 524로 실패할 수 있습니다. 시연 전에 Pod마다 예열 작업을 돌립니다.
+- **Stop 뒤 GPU가 없을 수 있음:** Stop하면 GPU가 반납되어, 다시 켤 때 다른 사용자가 가져가 GPU 0개로 뜰 수 있습니다([Zero GPUs](https://docs.runpod.io/references/troubleshooting/zero-gpus)). 다른 기기로 옮기면(migrate) Pod ID와 주소가 바뀝니다([Pod migration](https://docs.runpod.io/pods/troubleshooting/pod-migration)). 시연 당일에는 켠 뒤 끝날 때까지 Stop하지 않습니다.
+- **네트워크 볼륨은 데이터센터 하나에 묶임:** Secure Cloud에서만 쓸 수 있고, 볼륨을 붙인 Pod는 그 데이터센터의 GPU만 고를 수 있으며, 데이터센터는 나중에 바꿀 수 없습니다([Network volumes](https://docs.runpod.io/storage/network-volumes), [Storage overview](https://docs.runpod.io/storage/overview)).
+- **용량 예약 없음:** 특정 날짜의 GPU를 예약하는 셀프 서비스 기능은 없고, "Deploy when available"도 배포를 보장하지 않습니다([Deploy when available](https://runpod.io/blog/deploy-when-available-is-now-ga)).
+- **작업 중에는 전환 불가:** 작업이 실행 중이면 GPU tools 주소를 저장할 수 없습니다(409). 전환은 진행 중인 명령이 끝나거나 실패한 뒤에 합니다.
+
+**미리 (시연 1주 전쯤)**
+1. 크레딧을 충전합니다. 잔액이 0이 되면 볼륨이 붙은 Pod는 멈춥니다([Network volumes](https://docs.runpod.io/storage/network-volumes)).
+2. 배포 화면에서 A100(또는 48GB 이상) 재고가 있는 데이터센터를 고르고, [3-1](#3-1-도구-서버-띄우기)처럼 그 데이터센터에 볼륨(70GB)을 만들어 가중치를 받습니다. 재고는 GPU별 High/Medium/Low로 표시됩니다([Get started](https://docs.runpod.io/get-started)).
+3. 도구 토큰을 Secrets에 만들고([Secrets](https://docs.runpod.io/pods/templates/secrets)), 템플릿 이미지는 `latest` 대신 리허설한 커밋 태그(`audyssey-tools:<커밋 SHA>`)로 고정합니다. `latest`는 main에 머지될 때마다 바뀝니다.
+4. 같은 템플릿과 볼륨으로 Pod 2대를 띄워 리허설합니다. 확인할 것:
+   - 두 Pod 모두 `/workspace/huggingface`가 보이는지 (**미확인**: 문서에는 볼륨을 여러 Pod에 붙일 수 있다고만 있고, 켜진 Pod 2대가 동시에 붙는다는 내용은 [2023년 블로그](https://www.runpod.io/blog/network-volumes-on-runpod-secure-cloud)뿐입니다. 안 되면 다른 데이터센터에 볼륨을 하나 더 만듭니다)
+   - Pod마다 시연 영상으로 작업을 돌려 첫 요청이 524로 끊기는지, 예열 뒤 분리·생성이 100초 안에 끝나는지 (**미확인**)
+   - 화면에서 주소를 Pod A에서 B로 바꿔도 같은 작업의 편집 명령이 이어지는지
+5. 리허설이 끝나면 두 Pod를 Terminate합니다. 볼륨의 가중치는 남습니다([Manage Pods](https://docs.runpod.io/pods/manage-pods)).
+
+**시연 당일**
+1. 아침에 [RunPod 상태 페이지](https://uptime.runpod.io)와 볼륨 데이터센터의 GPU 재고를 확인합니다.
+2. 시작 1~2시간 전에 Pod A, B를 띄우고 로그에 `Uvicorn running on http://0.0.0.0:8700`이 뜨면 각각 예열 작업을 한 번 돌립니다. 524가 나면 한 번 더 돌립니다.
+3. 화면의 GPU tools에 Pod A 주소와 토큰을 저장합니다. A가 실패하면(524·5xx 오류, 상태 막대의 Tool server 점이 초록이 아님) 진행 중인 명령이 끝난 뒤 B 주소로 바꿔 저장합니다. 재시작 없이 다음 명령부터 적용됩니다.
+4. 끝나면 두 Pod를 Terminate합니다.
+
+비용: A100 80GB Secure Cloud는 시간당 약 $2.1~2.2입니다(2026-12 조회, [Pricing](https://www.runpod.io/pricing)). 2대를 3시간 쓰면 약 $13이고, 볼륨 70GB는 월 약 $5입니다.
+
 ## 모듈 개발 (내 도구만 GPU로)
 
 SAM Audio가 numpy 1.x를 요구해서 GPU 도구는 별도 uv 프로젝트 `gpu/`에서 돌립니다. 루트 환경과 CI에는 torch가 없습니다. 내 도구만 real로 띄우고 main은 루트 환경에서 돌리며, 나머지 도구는 stub으로 둡니다.
