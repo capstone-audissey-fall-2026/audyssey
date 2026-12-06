@@ -404,6 +404,7 @@ real 분리 검수는 오디오를 듣는 검수기(오디오를 지원하는 �
 | 증상 | 원인과 해결 |
 |---|---|
 | `/`에 이전 단일 파일 화면이 뜸 | 화면을 빌드하지 않았음. `cd web && npm ci && npm run build` 후 다시 띄움 (Docker 이미지에는 빌드되어 있음) |
+| 자연어 편집 입력창이 회색으로 꺼져 있음 | `AUDYSSEY_ROUTER`가 비어 stub으로 동작함. `.env.example`의 라우터 블록을 켜고 `docker compose up -d main`. `/api/router`가 `real`이면 켜짐. `latest` 이미지가 오래됐으면(라우터는 `af21fa2` 이후) `docker compose pull main` 또는 `AUDYSSEY_IMAGE_TAG`를 그 뒤 커밋으로 |
 | 가중치 받기에서 401/403 | 승인 대기 중이거나 조직 미가입. 승인 메일과 `sogang-audyssey` 초대를 확인 |
 | 첫 작업에서 생성·분리 실패, 로그에 `LocalEntryNotFoundError` | 캐시에 가중치가 없음. `HF_CACHE`(또는 RunPod `HF_HOME`) 경로와 [가중치 준비](#가중치-준비) 실행 여부 확인 |
 | `CUDA out of memory` | 다른 사람이 쓰는 GPU에 올렸거나 GPU가 작음. 빈 GPU로 바꾸거나 vLLM 대신 Gemini 사용 |
