@@ -60,7 +60,7 @@ test("EdgePopover shows only what crossed the edge", async (context) => {
   const j = job({ id: "J1" });
   const calls = [call({ tool: "validate_plan", step: "validate_plan", requests: [], inputs: { plans: [{ name: "dog", kind: "sfx", description: "barks", spans: [] }], extra: "ignored" }, output: [] })];
   const html = renderToStaticMarkup(createElement(EdgePopover, { edge: "edge:plan>validate_plan", job: j, calls, x: 100, y: 100, onClose() {} }));
-  assert.match(html, /Plan → Check/);
+  assert.match(html, /Planner → Validator/);
   assert.match(html, /barks/);
   assert.doesNotMatch(html, /ignored/);
   const empty = renderToStaticMarkup(createElement(EdgePopover, { edge: "edge:plan>validate_plan", job: j, calls: [], x: 0, y: 0, onClose() {} }));

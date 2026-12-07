@@ -7,6 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Api = Literal["openai", "gemini", "openrouter"]
 Input = Literal["frames", "video"]
+SAM_AUDIO_MAX_BATCH_SIZE = 32
 
 
 class LLMEndpoint(BaseModel):
@@ -113,12 +114,24 @@ class Settings(BaseSettings):
     sam_audio_device: str = "cuda"
     sam_audio_reranking_candidates: int = Field(default=1, ge=1)
     sam_audio_predict_spans: bool = False
+    sam_audio_batch_size: int = Field(default=1, ge=1, le=SAM_AUDIO_MAX_BATCH_SIZE)
+    sam_audio_allow_tf32: bool = False
+    # Comma-separated Host names the app answers ("*" for any).
+    allowed_hosts: str = "*"
+    # Text-to-sound-effects generation (a per-source alternative to the internal model).
+    elevenlabs_api_key: str = Field(default="", repr=False)
+    # Seconds added around each span when separating only the spans; unset separates the
+    # whole mono with the spans as anchors.
+    sam_audio_crop_padding_s: float | None = Field(default=None, ge=0, le=5)
+    # ODE solver steps (midpoint). 16 is SAM Audio's default.
+    sam_audio_ode_steps: int = Field(default=16, ge=1, le=64)
     # Reranking (candidates > 1) only: CLAP and ImageBind checkpoint files. Empty CLAP
     # uses the cached lukewys/laion_clap 630k-best.pt; empty ImageBind disables the
     # visual ranker, so masked videos fall back to the text rankers (CLAP + Judge).
     sam_audio_clap_checkpoint: str = ""
     sam_audio_imagebind_checkpoint: str = ""
-    judge_pass_threshold: float = 0.5
+    # Judge overall is ~1-5: planner-described stems scored 3.83-4.76, wrong descriptions 1.30-1.80.
+    judge_pass_threshold: float = 3.0
     # filter=agent: the 3-stage stem filter judged by an audio LLM (Qwen3-Omni) on an
     # OpenAI-compatible server; docs/filtering_agent.md.
     stem_agent_url: str = ""

@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 import numpy as np
 from tests.audyssey_media import make_video
-from audyssey import graph
+from audyssey import graph, trace
 from audyssey.contracts import (
     PlanIssue,
     SourcePlan,
@@ -17,6 +17,9 @@ from audyssey.contracts import (
     Render,
     Reseparate,
     AddSource,
+    Trim,
+    Generate,
+    Rename,
 )
 from audyssey.media import read_wav, extract_audio
 from audyssey.settings import Settings
@@ -83,6 +86,137 @@ class GraphTests(unittest.TestCase):
         self.assertEqual([s.attempts for s in job.sources[1:]], [1, 1])
         self.assertTrue((self.directory / job.residual.path).is_file())
 
+    def test_batch_judges_and_retries_only_the_failed_source(self):
+        self.ctx.settings.sam_audio_batch_size = 4
+        separate = self.ctx.tools.separate
+        batches, singles = [], []
+
+        def batch(mono, plans, outs, attempt):
+            batches.append([p.name for p in plans])
+            return [separate(mono, plan, None, out, attempt)
+                    for plan, out in zip(plans, outs, strict=True)]
+
+        def single(mono, plan, video, out, attempt):
+            singles.append((plan.name, attempt))
+            return separate(mono, plan, video, out, attempt)
+
+        self.ctx.tools = replace(self.ctx.tools, separate=single, separate_batch=batch)
+        job = graph.analyze(self.job, self.ctx)
+        self.assertEqual(batches, [[source.plan.name for source in job.sources]])
+        self.assertEqual(singles, [(job.sources[0].plan.name, 2)])
+        batch_calls = [entry for entry in trace.read(self.directory)
+                       if entry["tool"] == "separate_batch"]
+        self.assertEqual([entry["step"] for entry in batch_calls], ["separate"])
+        self.assertEqual([source.attempts for source in job.sources], [2, 1, 1])
+        self.assertTrue(all(source.filter.passed for source in job.sources))
+
+    def test_failed_batch_retries_each_source_individually(self):
+        self.ctx.settings.sam_audio_batch_size = 4
+        separate = self.ctx.tools.separate
+        singles = []
+
+        def batch(mono, plans, outs, attempt):
+            raise RuntimeError("tool server http://tools/separate_batch failed: 404")
+
+        def single(mono, plan, video, out, attempt):
+            singles.append((plan.name, attempt))
+            return separate(mono, plan, video, out, attempt)
+
+        self.ctx.tools = replace(self.ctx.tools, separate=single, separate_batch=batch)
+        with self.assertLogs("audyssey.graph", "WARNING") as logs:
+            job = graph.analyze(self.job, self.ctx)
+        self.assertIn("404", logs.output[0])
+        names = [source.plan.name for source in job.sources]
+        self.assertEqual([name for name, attempt in singles if attempt == 1], names)
+        self.assertTrue(all(source.filter.passed for source in job.sources))
+
+    def test_timed_out_batch_fails_its_sources_without_repeating(self):
+        self.ctx.settings.sam_audio_batch_size = 4
+        singles = []
+
+        def batch(mono, plans, outs, attempt):
+            raise RuntimeError("tool server http://tools/separate_batch failed: ReadTimeout")
+
+        def single(mono, plan, video, out, attempt):
+            singles.append(plan.name)
+            raise AssertionError("must not repeat a timed-out batch")
+
+        self.ctx.tools = replace(self.ctx.tools, separate=single, separate_batch=batch)
+        job = graph.analyze(self.job, self.ctx)
+        self.assertEqual(singles, [])
+        self.assertEqual([source.status for source in job.sources], ["failed"] * 3)
+        messages = [s.message for s in job.steps if s.key.startswith("separate:")]
+        self.assertTrue(all("ReadTimeout" in message for message in messages))
+
+    def test_trim_mutes_outside_spans_and_undo_restores(self):
+        job = graph.analyze(self.job, self.ctx)
+        source = next(s for s in job.sources if s.plan.spans and s.track_path)
+        full = source.track_path
+        job = graph.handle_command(job, Trim(source_id=source.id), self.ctx)
+        source = job.find_source(source.id)
+        self.assertEqual(source.untrimmed_path, full)
+        self.assertNotEqual(source.track_path, full)
+        trimmed = read_wav(self.directory / source.track_path)
+        self.assertEqual(trimmed.shape, read_wav(self.directory / full).shape)
+        inside = np.zeros(len(trimmed), dtype=bool)
+        for span in source.plan.spans:
+            inside[round(span.start * 48000):round(span.end * 48000)] = True
+        self.assertTrue(np.all(trimmed[~inside] == 0))
+        # Trimming again starts from the full track, not the trimmed one.
+        job = graph.handle_command(job, Trim(source_id=source.id), self.ctx)
+        self.assertEqual(job.find_source(source.id).untrimmed_path, full)
+        job = graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
+        source = job.find_source(source.id)
+        self.assertEqual((source.track_path, source.untrimmed_path), (full, None))
+        # Keep only chosen (edited) spans: they replace the plan's spans.
+        keep = [Span(start=0.2, end=0.6)]
+        job = graph.handle_command(job, Trim(source_id=source.id, spans=keep), self.ctx)
+        source = job.find_source(source.id)
+        self.assertEqual(source.plan.spans, keep)
+        trimmed = read_wav(self.directory / source.track_path)
+        self.assertTrue(np.all(trimmed[: round(0.2 * 48000)] == 0))
+        self.assertTrue(np.all(trimmed[round(0.6 * 48000):] == 0))
+        # Touching spans keep the sound at the shared edge instead of fading through silence.
+        job = graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
+        touching = [Span(start=0.2, end=0.4), Span(start=0.4, end=0.6)]
+        job = graph.handle_command(job, Trim(source_id=source.id, spans=touching), self.ctx)
+        trimmed = read_wav(self.directory / job.find_source(source.id).track_path)
+        original = read_wav(self.directory / full)
+        edge = round(0.4 * 48000)
+        np.testing.assert_allclose(trimmed[edge - 100 : edge + 100], original[edge - 100 : edge + 100], atol=1e-4)
+        job = graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
+        with self.assertRaisesRegex(ValueError, "not trimmed"):
+            graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
+
+    def test_elevenlabs_sources_use_the_elevenlabs_generator(self):
+        graph.analyze(self.job, self.ctx)
+        calls = []
+
+        def fake(video, plan, out, seed):
+            calls.append(plan.name)
+            return self.ctx.tools.generate(video, plan, out, seed)
+
+        source = next(s for s in self.job.sources if s.plan.kind != "dialogue")
+        # Without a key the choice is refused before anything changes.
+        before = self.job.model_dump()
+        with self.assertRaisesRegex(ValueError, "ElevenLabs is not configured"):
+            graph.handle_command(self.job, Generate(source_id=source.id, generator="elevenlabs"), self.ctx)
+        self.assertEqual(self.job.model_dump(), before)
+        self.ctx.tools = replace(self.ctx.tools, generate_elevenlabs=fake)
+        job = graph.handle_command(self.job, Generate(source_id=source.id, generator="elevenlabs"), self.ctx)
+        made = next(s for s in job.sources if s.replaces == source.id)
+        self.assertEqual(made.generator, "elevenlabs")
+        self.assertEqual(made.status, "done")
+        self.assertTrue(calls)
+
+    def test_rename_changes_the_name_and_keeps_names_unique(self):
+        job = graph.analyze(self.job, self.ctx)
+        first, second = job.sources[:2]
+        job = graph.handle_command(job, Rename(source_id=first.id, name="  taiko drums "), self.ctx)
+        self.assertEqual(job.find_source(first.id).plan.name, "taiko drums")
+        with self.assertRaisesRegex(ValueError, "already has this name"):
+            graph.handle_command(job, Rename(source_id=second.id, name="taiko drums"), self.ctx)
+
     def test_plan_round_limit_warns(self):
         self.ctx.settings.visual_prompt = True
         self.ctx.settings.max_plan_rounds = 1
@@ -134,6 +268,7 @@ class GraphTests(unittest.TestCase):
 
         self.ctx.settings.max_plan_rounds = 1
         separate = Mock(side_effect=AssertionError("unverified sources must not run"))
+        self.ctx.settings.sam_audio_batch_size = 4
         self.ctx.tools = replace(
             self.ctx.tools,
             validate_plan=lambda video, audio, plans: [
@@ -141,6 +276,7 @@ class GraphTests(unittest.TestCase):
                 for p in plans
             ],
             separate=separate,
+            separate_batch=separate,
         )
         job = graph.analyze(self.job, self.ctx)
         self.assertEqual(job.state, "ready", job.error)

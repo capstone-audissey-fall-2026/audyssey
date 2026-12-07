@@ -24,7 +24,7 @@ test("api client throws ApiError with the server detail", async (context) => {
   globalThis.fetch = async (url, init) => ((seen = [url, init]), new Response(JSON.stringify(job()), { status: 200 }));
   assert.equal((await api.startJob("j1", "generate")).id, "abc123def");
   assert.equal(seen[0], "/api/jobs/j1/start");
-  assert.equal(seen[1].body, '{"method":"generate"}');
+  assert.equal(seen[1].body, '{"method":"generate","review":false}');
   assert.equal(api.fileUrl("j1", "out/a b.wav"), "/api/jobs/j1/files/out/a%20b.wav");
   assert.equal(api.exportUrl("j1"), "/api/jobs/j1/export");
 });

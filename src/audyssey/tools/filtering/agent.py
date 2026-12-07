@@ -6,7 +6,7 @@ docs/filtering_agent.md and tools/filtering/stem_agent/.
 
 Mapping to FilterResult (the app re-derives `passed` from `overall`, see judge_verdict):
   ACCEPT -> overall 1.0     (every stage PASS)
-  HOLD   -> overall 0.4     (no FAIL, some stage unsure; fails the default 0.5 threshold,
+  HOLD   -> overall 0.4     (no FAIL, some stage unsure; fails the default stem_agent_pass_threshold 1.0,
                              i.e. "unsure stems are not auto-selected")
   REJECT -> overall 0.0     (some stage FAIL)
 Stage probabilities are kept in scores: p_present, p_other (non-target audible), p_missing,

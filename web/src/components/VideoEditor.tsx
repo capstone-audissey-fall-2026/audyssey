@@ -14,6 +14,7 @@ import Inspector, { EdgePopover } from "./Inspector";
 import NewTrackPanel from "./NewTrackPanel";
 import PipelineBoard from "./PipelineBoard";
 import PlanPanel from "./PlanPanel";
+import ReviewPanel from "./ReviewPanel";
 import SelectedTrackPanel from "./SelectedTrackPanel";
 import Stage from "./Stage";
 import Timeline from "./Timeline";
@@ -163,7 +164,7 @@ export default function VideoEditor({ job, busy, run, receive }: VideoEditorProp
     });
     applyMix(); // after a failure the engine goes back to the saved mix
     // These rewrite stems (and the residual) under the same file names, so load them again.
-    if (next && commands.some((c) => c.type === "reseparate" || c.type === "generate" || c.type === "add_source")) setReload((n) => n + 1);
+    if (next && commands.some((c) => c.type === "reseparate" || c.type === "generate" || c.type === "add_source" || c.type === "trim")) setReload((n) => n + 1);
     return next;
   };
 
@@ -202,7 +203,9 @@ export default function VideoEditor({ job, busy, run, receive }: VideoEditorProp
         />
       </section>
       <aside className="side">
-        {draft ? (
+        {job.state === "review" ? (
+          <ReviewPanel busy={busy} job={job} key={`review-${job.id}`} onSeek={(t) => engine?.seek(t)} receive={receive} run={run} time={time} />
+        ) : draft ? (
           <NewTrackPanel
             disabled={disabled}
             job={job}
@@ -226,7 +229,7 @@ export default function VideoEditor({ job, busy, run, receive }: VideoEditorProp
             onAction={(label, commands) => {
               void exec(label, commands).then((next) => {
                 if (!next) return;
-                for (const c of commands) if (c.type === "reseparate") pending.discard(c.source_id);
+                for (const c of commands) if (c.type === "reseparate" || c.type === "trim") pending.discard(c.source_id);
                 bump();
               });
             }}
@@ -238,7 +241,7 @@ export default function VideoEditor({ job, busy, run, receive }: VideoEditorProp
             row={selectedRow}
           />
         ) : null}
-        <PlanPanel job={job} onSeek={(t) => engine?.seek(t)} />
+        {job.state === "review" ? null : <PlanPanel job={job} onSeek={(t) => engine?.seek(t)} />}
       </aside>
       <EditBar
         disabled={disabled}

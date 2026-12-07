@@ -86,6 +86,9 @@ def call(
 ) -> Iterator[Call]:
     record = Call(directory, tool, server, inputs)
     token = _call.set(record)
+    # Write the inputs at once, so the UI shows what was sent while the call runs;
+    # the finished line with the same id replaces it in read().
+    _write(directory, _line(record, running=True))
     try:
         yield record
     except Exception as exc:
@@ -93,27 +96,43 @@ def call(
         raise
     finally:
         _call.reset(token)
-        line = {
-            "id": record.id,
-            "step": record.step,
-            "tool": record.tool,
-            "server": record.server,
-            "started": record.started,
-            "seconds": round(time.time() - record.started, 3),
-            "inputs": record.inputs,
-            "requests": record.requests,
-            "output": record.output,
-            "error": record.error,
-        }
-        with _lock, (directory / "trace.jsonl").open("a") as stream:
-            stream.write(json.dumps(line) + "\n")
+        _write(directory, _line(record, running=False))
+
+
+def _line(record: Call, running: bool) -> dict[str, Any]:
+    return {
+        "id": record.id,
+        "step": record.step,
+        "tool": record.tool,
+        "server": record.server,
+        "started": record.started,
+        "seconds": None if running else round(time.time() - record.started, 3),
+        "running": running,
+        "inputs": record.inputs,
+        "requests": record.requests,
+        "output": record.output,
+        "error": record.error,
+    }
+
+
+def _write(directory: Path, line: dict[str, Any]) -> None:
+    with _lock, (directory / "trace.jsonl").open("a") as stream:
+        stream.write(json.dumps(line) + "\n")
 
 
 def read(directory: Path) -> list[dict[str, Any]]:
+    """Calls in start order; a finished call's line replaces its running line."""
     path = directory / "trace.jsonl"
     if not path.is_file():
         return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line]
+    calls: dict[str, dict[str, Any]] = {}
+    for text in path.read_text().splitlines():
+        try:
+            line = json.loads(text)
+        except json.JSONDecodeError:
+            continue  # empty, or a line still being written
+        calls[line["id"]] = line
+    return list(calls.values())
 
 
 def _host(url: str) -> str:
@@ -184,10 +203,12 @@ TOOL_STEPS = {
     "plan": "plan",
     "validate_plan": "validate_plan",
     "separate": "separate",
+    "separate_batch": "separate",
     "judge": "judge",
     "locate": "ground",
     "mask_video": "ground",
     "generate": "generate",
+    "generate_elevenlabs": "generate",
     "score_generation": "score",
 }
 
@@ -210,7 +231,12 @@ def wrap_tools(tools: Any, directory: Path, settings: Settings) -> Any:
         return run
 
     return replace(
-        tools, **{f.name: wrap(f.name, getattr(tools, f.name)) for f in fields(tools)}
+        tools,
+        **{
+            field.name: wrap(field.name, fn)
+            for field in fields(tools)
+            if (fn := getattr(tools, field.name)) is not None
+        },
     )
 
 

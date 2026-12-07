@@ -3,17 +3,32 @@ import type { Job, Lane } from "../types";
 export type NodeStatus = "pending" | "running" | "warning" | "done" | "failed";
 export type DataKind = "video" | "audio" | "text";
 
+// Poster module names, so the board reads like the poster.
 export const STEP_LABEL: Record<string, string> = {
   preprocess: "Prepare",
-  plan: "Plan",
-  validate_plan: "Check",
+  plan: "Planner",
+  validate_plan: "Validator",
   ground: "Locate",
-  separate: "Separate",
-  generate: "Generate",
-  judge: "Judge",
-  score: "Score",
+  separate: "Separator",
+  generate: "Generator",
+  // The poster's Reviewer: SAJ checks separated tracks, CLAP checks generated ones.
+  judge: "Reviewer",
+  score: "Reviewer",
   residual: "Residual",
-  render: "Mix",
+  render: "Mixer",
+};
+// What each module does, in the poster's words; the model stays in the tooltip.
+export const STEP_DESC: Record<string, string> = {
+  preprocess: "오디오 추출",
+  plan: "소리 계획",
+  validate_plan: "계획 검증",
+  ground: "위치 찾기",
+  separate: "음원 분리",
+  generate: "음원 생성",
+  judge: "분리 검수",
+  score: "생성 검수",
+  residual: "잔여음",
+  render: "믹싱",
 };
 export const STATUS_LABEL: Record<NodeStatus | "skipped", string> = {
   pending: "Waiting",
@@ -30,10 +45,12 @@ export const TOOL_STEP: Record<string, string> = {
   plan: "plan",
   validate_plan: "validate_plan",
   separate: "separate",
+  separate_batch: "separate",
   judge: "judge",
   locate: "ground",
   mask_video: "ground",
   generate: "generate",
+  generate_elevenlabs: "generate",
   score_generation: "score",
   preprocess: "preprocess",
   residual: "residual",
@@ -96,12 +113,16 @@ export function nodeState(job: Job | null, step: string): { status: NodeStatus; 
   const steps = job?.steps.filter((s) => stepKey(s.key) === step) ?? [];
   if (!job || steps.length === 0) return { status: "pending", sub: "" };
   const status = (["failed", "running", "warning", "done"] as const).find((o) => steps.some((s) => s.status === o)) ?? "pending";
-  if (step === "plan" || step === "validate_plan") return { status, sub: steps[0].round > 1 ? `Round ${steps[0].round}` : "" };
+  // A plan that needed another round still finished; the round count says it was redone.
+  if (step === "plan" || step === "validate_plan")
+    return { status: status === "warning" ? "done" : status, sub: steps[0].round > 1 ? `Round ${steps[0].round}` : "" };
   if (PER_SOURCE.includes(step)) {
     const origin = step === "separate" || step === "judge" ? "separated" : "generated";
     const total = Math.max(steps.length, job.sources.filter((s) => s.status !== "skipped" && s.origin === origin).length);
     const finished = steps.filter((s) => s.status === "done" || s.status === "warning" || s.status === "failed").length;
-    return { status, sub: `${finished}/${total}` };
+    // While sources are still on their way, a step is not done just because the ones so far are.
+    const waiting = job.state === "running" && finished < total && (status === "done" || status === "warning");
+    return { status: waiting ? "pending" : status, sub: `${finished}/${total}` };
   }
   return { status, sub: "" };
 }
@@ -109,17 +130,18 @@ export function nodeState(job: Job | null, step: string): { status: NodeStatus; 
 // Short enough for a step box; the lane label keeps the exact IDs.
 const PRETTY: Record<string, string> = {
   "gemini-3.8-flash": "Gemini Flash",
+  "gemini-4-hydrogen": "Hydrogen",
   "Qwen3-VL-8B-Instruct": "Qwen3-VL 8B",
   "sam-audio-large-tv": "SAM Audio",
   "sam-audio-judge": "SAM Judge",
   "internal-model": "Internal",
 };
 const shorten = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
-// The model line has its own row now; 13 characters fit the box at any scale.
-export const modelText = (model: string) => shorten(model, 13);
+// The model line has its own row now; 14 characters ("Internal model") fit the box at any scale.
+export const modelText = (model: string) => shorten(model, 14);
 const serverName = (lane: Lane) => lane.name.replace(/^vLLM \(.+\)$/, "vLLM").replace(/ \((.+):\d+\)$/, " $1");
 
-export interface BoardNode { step: string; x: number; y: number; status: NodeStatus; sub: string; idle: boolean; label: string; model: string }
+export interface BoardNode { step: string; x: number; y: number; status: NodeStatus; sub: string; idle: boolean; label: string; desc: string; model: string }
 export interface BoardEdge { key: string; from: string; to: string; kind: DataKind; loop: boolean; state: "" | "active" | "done"; d: string }
 export interface BoardLabel { text: string; x: number; y: number; loop: boolean; on: boolean }
 export interface BoardLane { id: string; name: string; what: string; up: boolean | null; busy: boolean; y: number; h: number; title: string }
@@ -136,10 +158,14 @@ export function stepStrip(board: Board): { step: string; label: string; status: 
 export function boardLayout(lanesIn: Lane[], job: Job | null): Board {
   const method = job?.method ?? null;
   // Before a start both paths stay possible; after it, the path not taken dims.
-  const separating = !job || (!job.silent && method !== "generate");
+  const separating = !job || (!job.silent && (method !== "generate" || job.sources.some((s) => s.origin === "separated")));
   const generating =
     !job || !method || method === "generate" || job.silent || job.sources.some((s) => s.origin === "generated") || job.steps.some((s) => stepKey(s.key) === "generate");
-  const idle = (step: string) => (["generate", "score"].includes(step) && !generating) || (["separate", "judge", "residual"].includes(step) && !separating);
+  // The server refreshes the residual only in separate jobs, even when a reviewed generate job keeps a separated source.
+  const idle = (step: string) =>
+    (["generate", "score"].includes(step) && !generating) ||
+    (["separate", "judge"].includes(step) && !separating) ||
+    (step === "residual" && (!separating || method === "generate"));
   const lanes = (lanesIn.length ? lanesIn : DEFAULT_LANES).filter((l) => l.steps.some((s) => s in COL));
   const row = (step: string) => Math.max(0, lanes.findIndex((l) => l.steps.includes(step)));
   const labelW = 150, colW = 124, nodeW = 108, nodeH = 60, laneH = 76, left = labelW + 18, gap = 4, r = 8;
@@ -161,6 +187,9 @@ export function boardLayout(lanesIn: Lane[], job: Job | null): Board {
   const nodeModel = (step: string) => {
     const lane = lanes.find((l) => l.steps.includes(step));
     if (!lane || lane.id === "app") return "ffmpeg";
+    // One tool server runs several models; name the one each step uses.
+    if (step === "judge") return "SAJ";
+    if (step === "generate") return "Internal model";
     if (step === "score") return "CLAP";
     const id = (lane.models[0] || serverName(lane)).split("/").pop() ?? "";
     return PRETTY[id] || id;
@@ -194,8 +223,9 @@ export function boardLayout(lanesIn: Lane[], job: Job | null): Board {
     const fresh = runs.some((s) => (s.round || 1) <= 1);
     let edgeState: BoardEdge["state"] = "";
     if (loop) {
-      if (!retrying) continue; // drawn only while the retry it causes is running
-      edgeState = "active";
+      // Shown once a retry has happened, and flowing while that retry runs.
+      if (!stepsOf(to).some((s) => (s.round || 1) > 1)) continue;
+      edgeState = retrying ? "active" : "done";
     } else if (sFrom !== "pending" && (LOOP_TARGETS.has(to) ? fresh : runs.length > 0)) edgeState = "active";
     else if (sFrom !== "pending" && sTo !== "pending") edgeState = "done";
     edges.push({ key: `edge:${from}>${to}`, from, to, kind, loop, state: edgeState, d: route(from, to, loop) });
@@ -250,6 +280,7 @@ export function boardLayout(lanesIn: Lane[], job: Job | null): Board {
         ...state[step],
         idle: idle(step),
         label: STEP_LABEL[step],
+        desc: STEP_DESC[step] ?? "",
         model: nodeModel(step),
       }))
       .sort((a, b) => Number(b.idle) - Number(a.idle)),

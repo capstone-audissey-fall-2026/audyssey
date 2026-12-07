@@ -355,10 +355,11 @@ real 분리 검수는 오디오를 듣는 검수기(오디오를 지원하는 �
 |---|---|---|
 | `AUDYSSEY_MAX_PLAN_ROUNDS` | `2` | 플래닝 최대 횟수 |
 | `AUDYSSEY_MAX_SEPARATION_RETRIES` | `2` | 소스마다 다시 분리하는 횟수 (총 시도 = 1 + 이 값) |
-| `AUDYSSEY_JUDGE_PASS_THRESHOLD` | `0.5` | SAM Audio Judge overall 합격 기준 (보정 전, filter=agent에는 쓰지 않음). 앱이 판정 서버가 돌려준 점수로 판정하므로 **앱의 값**이 쓰임 |
+| `AUDYSSEY_JUDGE_PASS_THRESHOLD` | `3.0` | SAM Audio Judge overall 합격 기준(점수는 1~5, filter=agent에는 쓰지 않음). 실측으로 정한 값이며 [보정 기록](status.md#judge-합격-기준-보정-2026-11-27)에 있음. 앱이 판정 서버가 돌려준 점수로 판정하므로 **앱의 값**이 쓰임 |
 | `AUDYSSEY_MAX_DURATION_S` | `30` | 업로드 영상 길이 상한(초) |
 | `AUDYSSEY_MAX_UPLOAD_MB` | `200` | 업로드 파일 크기 상한. main과 도구 서버 모두 적용, 넘으면 413 |
 | `AUDYSSEY_WORK_DIR` | `work/jobs` | 작업 폴더 |
+| `AUDYSSEY_ALLOWED_HOSTS` | `*` | main 서버가 받을 Host 헤더 목록(쉼표 구분). `*`면 검사하지 않음. SSH 터널이나 localhost로 쓸 때 `localhost,127.0.0.1`로 좁히면 DNS rebinding을 쓰는 웹 페이지가 API를 부르지 못함 |
 
 **분리·Judge·그라운딩 모델**
 
@@ -371,6 +372,10 @@ real 분리 검수는 오디오를 듣는 검수기(오디오를 지원하는 �
 | `AUDYSSEY_SAM_AUDIO_CLAP_CHECKPOINT` | 빈 값 | 후보 고르기용 CLAP 파일. 비우면 캐시의 `lukewys/laion_clap` 630k-best |
 | `AUDYSSEY_SAM_AUDIO_IMAGEBIND_CHECKPOINT` | 빈 값 | 시각 힌트 소스의 후보 고르기용 ImageBind 파일. 비우면 쓰지 않음. Compose에서는 파일을 separation 컨테이너에 따로 마운트해야 함 |
 | `AUDYSSEY_SAM_AUDIO_PREDICT_SPANS` | `false` | 구간이 없을 때 모델이 구간을 예측 (span predictor를 GPU에 추가로 올림) |
+| `AUDYSSEY_SAM_AUDIO_BATCH_SIZE` | `1` | 분리 요청당 최대 소스 수 (1–32). CUDA OOM 시 같은 요청에서는 줄어든 크기를 유지. 원격 분리는 앱과 도구 서버에 설정 |
+| `AUDYSSEY_SAM_AUDIO_CROP_PADDING_S` | 빈 값 | 값을 주면 소스의 구간 앞뒤에 그만큼(초) 붙여 잘라낸 오디오만 분리하고(구간 없는 소스는 전체), 분리한 조각을 원래 위치에 놓습니다. 빈 값이면 전체 모노에 구간을 앵커로 줍니다. 시각 힌트 소스는 항상 전체 모노. 배치는 길이가 비슷한 조각(짧은 쪽이 긴 쪽의 75% 이상)끼리만 묶음 |
+| `AUDYSSEY_SAM_AUDIO_ODE_STEPS` | `16` | SAM Audio ODE(midpoint) step 수. 16이 SAM Audio 기본값. 줄이면 빨라지고 Judge 점수가 떨어질 수 있음 |
+| `AUDYSSEY_SAM_AUDIO_ALLOW_TF32` | `false` | SAM Audio의 CUDA FP32 행렬곱에 TF32 허용. 프로세스 전체 설정을 분리 중에만 바꾸므로, 모델 호출이 한 잠금으로 직렬화되는 도구 서버에서 켭니다 |
 | `AUDYSSEY_SAM3_MODEL` / `AUDYSSEY_SAM3_DEVICE` | `facebook/sam3.1` / `cuda` | 그라운딩 모델과 장치 (CUDA 전용) |
 | `AUDYSSEY_SAM3_TRACK_FPS` | `2` | 마스크 추적 fps. `0`이면 원본 fps (24GB GPU에서는 메모리 부족 위험) |
 
@@ -388,6 +393,7 @@ real 분리 검수는 오디오를 듣는 검수기(오디오를 지원하는 �
 | `AUDYSSEY_GEN_DEVICE` | `cuda` | 생성 장치 |
 | `AUDYSSEY_GEN_STEPS` / `AUDYSSEY_GEN_CFG` | `25` / `4.5` | Euler 생성 설정 |
 | `AUDYSSEY_GEN_SINGLE_MAX_S` / `AUDYSSEY_GEN_WINDOW_S` | `15` / `8` | 단일 생성 최대 길이 / 긴 영상 창 길이(초) |
+| `AUDYSSEY_ELEVENLABS_API_KEY` | (비움) | 값을 주면 소스별 생성기로 ElevenLabs 효과음 생성(text-to-sound-effects)을 고를 수 있음. main 서버에서 API를 부르므로 **앱의 값**이 쓰임. 구간마다 0.5~30초 한 번씩 호출(최대 16구간). 비우면 ElevenLabs를 고른 명령과 계획 저장을 422로 거절 |
 
 **Compose 전용 값** (`.env`. 앱 설정이 아님)
 

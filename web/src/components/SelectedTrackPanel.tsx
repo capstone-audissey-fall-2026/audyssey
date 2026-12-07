@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import type { TrackRow } from "../lib/adapter";
 import { trackFailureText } from "../lib/errors";
-import { METHOD_LABEL } from "../lib/newTrack";
+import { ELEVENLABS_LABEL, METHOD_LABEL } from "../lib/newTrack";
 import { statusView } from "../lib/selection";
 import { pitchCommands, primaryAction } from "../lib/trackActions";
 import type { Command, Job, Method, Span } from "../types";
@@ -23,14 +23,24 @@ const STATUS_CLASS = { ok: "done", run: "run", wait: "queue", err: "fail" } as c
 
 export default function SelectedTrackPanel({ row, job, pendingSpans, disabled, error, hasUnsavedEdits, onDiscardEdits, onAction, initialMethod }: SelectedTrackPanelProps) {
   const uid = useId();
-  const [method, setMethod] = useState<Method>(initialMethod ?? (row.origin === "generated" ? "generate" : "separate"));
+  const current = job.sources.find((s) => s.id === row.id);
+  // "elevenlabs" is Generate with the ElevenLabs model instead of the internal one.
+  const [method, setMethod] = useState<Method | "elevenlabs">(
+    initialMethod ?? (row.origin === "generated" ? (current?.generator === "elevenlabs" ? "elevenlabs" : "generate") : "separate"),
+  );
   const [edited, setEdited] = useState<string | null>(null);
+  const [name, setName] = useState<string | null>(null); // the title being edited
   const description = edited ?? row.description;
   const status = statusView(row, job.state === "running");
-  const action = primaryAction(row, method, pendingSpans, job, description);
+  const base = primaryAction(row, method === "elevenlabs" ? "generate" : method, pendingSpans, job, description);
+  const action =
+    "command" in base && base.command.type === "generate"
+      ? { label: base.label, command: { ...base.command, generator: method === "elevenlabs" ? ("elevenlabs" as const) : ("internal" as const) } }
+      : base;
   const whyId = `${uid}-why`;
   const reason = disabled ?? ("disabledReason" in action ? action.disabledReason : null);
   const hasAudio = row.status === "done" && row.trackPath !== null;
+  const trimmed = !!current?.untrimmed_path;
   const pitchLabel = `${row.pitch > 0 ? "+" : ""}${row.pitch} st`;
 
   return (
@@ -39,7 +49,31 @@ export default function SelectedTrackPanel({ row, job, pendingSpans, disabled, e
       <article className="detail sel" style={{ ["--oc" as string]: row.color }} aria-label={row.name}>
         <div className="d-head">
           <span className="sw" style={{ background: row.color }} aria-hidden="true" />
-          <h3>{row.name}</h3>
+          {name === null ? (
+            <h3>
+              <button className="title-edit" disabled={disabled !== null} onClick={() => setName(row.name)} title="Rename this track" type="button">
+                {row.name}
+              </button>
+            </h3>
+          ) : (
+            <input
+              aria-label="Track name"
+              autoFocus
+              className="title-input"
+              maxLength={60}
+              onBlur={() => setName(null)}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setName(null);
+                if (e.key === "Enter") {
+                  const next = name.trim();
+                  if (next && next !== row.name) onAction("Renaming", [{ type: "rename", source_id: row.id, name: next }]);
+                  setName(null);
+                }
+              }}
+              value={name}
+            />
+          )}
           {status.label ? (
             <span className={`st st-${STATUS_CLASS[status.tone ?? "err"]}`}>
               <Icon name={STATUS_ICON[status.tone ?? "err"]} />
@@ -73,9 +107,10 @@ export default function SelectedTrackPanel({ row, job, pendingSpans, disabled, e
         ) : null}
         <div className="desc">
           <label htmlFor={`${uid}-method`}>Method</label>
-          <select id={`${uid}-method`} value={method} onChange={(e) => setMethod(e.target.value as Method)}>
+          <select id={`${uid}-method`} value={method} onChange={(e) => setMethod(e.target.value as Method | "elevenlabs")}>
             <option value="separate">{METHOD_LABEL.separate}</option>
             <option value="generate">{METHOD_LABEL.generate}</option>
+            <option value="elevenlabs">{ELEVENLABS_LABEL}</option>
           </select>
         </div>
         <div className="desc">
@@ -114,6 +149,23 @@ export default function SelectedTrackPanel({ row, job, pendingSpans, disabled, e
                 +
               </button>
             </span>
+          ) : null}
+          {hasAudio && (row.spans.length > 0 || trimmed) ? (
+            // With unsent span edits, trim keeps exactly the edited spans (delete the ones to drop).
+            <button
+              className="btn sm"
+              disabled={disabled !== null || (pendingSpans !== null && pendingSpans.length === 0)}
+              onClick={() =>
+                onAction(
+                  pendingSpans ? "Trimming to the edited spans" : trimmed ? "Restoring the full track" : "Trimming to spans",
+                  [pendingSpans ? { type: "trim", source_id: row.id, spans: pendingSpans } : { type: "trim", source_id: row.id, undo: trimmed }],
+                )
+              }
+              title={pendingSpans ? "Keep only the edited spans" : trimmed ? "Bring back the audio outside the spans" : "Mute the track outside its spans"}
+              type="button"
+            >
+              {pendingSpans ? "Trim to edited spans" : trimmed ? "Undo trim" : "Trim to spans"}
+            </button>
           ) : null}
         </div>
         {error ? (
