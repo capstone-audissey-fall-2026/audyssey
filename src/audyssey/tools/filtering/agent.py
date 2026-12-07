@@ -11,9 +11,15 @@ Mapping to FilterResult (the app re-derives `passed` from `overall`, see judge_v
   REJECT -> overall 0.0     (some stage FAIL)
 Stage probabilities are kept in scores: p_present, p_other (non-target audible), p_missing,
 plus recall = 1 - p_missing and precision = 1 - p_other in the SAM Audio Judge sense.
+
+Optional SAM Audio Judge prefilter (AUDYSSEY_STEM_AGENT_PREFILTER=real|remote): the Judge runs
+first and a track below AUDYSSEY_STEM_AGENT_PREFILTER_MIN fails without calling the agent. On
+the 625 labelled stems this skipped 10% of the agent calls and removed no agent ACCEPT.
+The Judge score is kept in scores as sam_overall.
 """
 
 from functools import cache
+from importlib import import_module
 from pathlib import Path
 from threading import Lock
 
@@ -115,7 +121,38 @@ def _suggestion(result: AgentResult, plan: SourcePlan) -> SourcePlan | None:
     return plan.model_copy(update={"spans": sorted(spans, key=lambda s: s.start)})
 
 
+def _prefilter(
+    mono: Path, track: Path, plan: SourcePlan, settings: Settings
+) -> FilterResult | None:
+    """SAM Audio Judge first pass. Returns a failing result when the track should be re-separated
+    without asking the agent, else None. The Judge's own pass/fail is not used, only its score."""
+    if settings.stem_agent_prefilter == "none":
+        return None
+    sam = import_module(f"audyssey.tools.filtering.{settings.stem_agent_prefilter}")
+    overall = sam.judge(mono, track, plan).scores.get("overall")
+    if overall is None:
+        return None
+    minimum = settings.stem_agent_prefilter_min
+    if overall >= minimum:
+        return FilterResult(passed=True, scores={"sam_overall": overall})
+    return FilterResult(
+        passed=False,
+        scores={"overall": 0.0, "sam_overall": overall},
+        reason=f"sam judge prefilter overall {overall:.2f} < {minimum}",
+    )
+
+
 def judge(mono: Path, track: Path, plan: SourcePlan) -> FilterResult:
+    pre = _prefilter(mono, track, plan, Settings())
+    if pre is not None and not pre.passed:
+        return pre
+    result = _evaluate(mono, track, plan)
+    if pre is not None:
+        result.scores["sam_overall"] = pre.scores["sam_overall"]
+    return result
+
+
+def _evaluate(mono: Path, track: Path, plan: SourcePlan) -> FilterResult:
     with _lock:
         agent = _agent()
     sr = agent.cfg.audio.sample_rate

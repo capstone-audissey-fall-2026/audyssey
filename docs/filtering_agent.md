@@ -42,6 +42,24 @@
 - `suggestion`은 완전성 실패에서 누락 구간을 찾았을 때만 만듭니다. 그 구간을 `spans`에 더해 다음 분리에서 SAM Audio의 양성 앵커로 쓰이게 합니다. 순수성·존재성 실패는 제안 없이 시드만 바꿔 다시 분리합니다.
 - HOLD 트랙도 통과시키려면 `AUDYSSEY_STEM_AGENT_PASS_THRESHOLD=0.4`로 둡니다. 다만 아래 재생 실험에서 정밀도가 0.84에서 0.62로 떨어졌습니다.
 
+## SAM Audio Judge 1차 거름망 (선택)
+
+SAM Audio Judge를 먼저 돌려, 점수가 낮은 트랙은 에이전트를 부르지 않고 바로 다시 분리합니다. Judge는 싸고 빠르며, 에이전트는 정확하지만 트랙당 몇 초가 걸리기 때문입니다.
+
+```bash
+AUDYSSEY_FILTER=agent
+AUDYSSEY_STEM_AGENT_PREFILTER=remote        # none(기본) | real | remote
+AUDYSSEY_FILTER_URL=http://filtering:8700   # remote일 때 SAM Audio Judge 도구 서버
+AUDYSSEY_STEM_AGENT_PREFILTER_MIN=3.0
+```
+
+- `real`은 main 프로세스에서 SAM Audio Judge를 직접 돌리고(GPU 환경 필요), `remote`는 `AUDYSSEY_FILTER_URL`의 도구 서버를 부릅니다.
+- Judge overall이 `AUDYSSEY_STEM_AGENT_PREFILTER_MIN`보다 낮으면 불합격(`overall` 0.0)이고, 이유는 `sam judge prefilter overall 1.80 < 3.0`처럼 남습니다.
+- 기준 이상이면 에이전트가 최종 판정합니다. Judge 점수는 `scores["sam_overall"]`에 함께 남습니다.
+- Judge가 점수를 돌려주지 않으면 에이전트로 그대로 판정합니다.
+- 기준 3.0은 Judge의 1~5 척도에서 팀이 보정한 값을 따른 것입니다. 소스 종류와 모델에 따라 점수 분포가 달라 실제 실행에서 다시 확인해야 합니다.
+- **근거 (재생, 2026-11-27):** 사람 라벨 625개에서 Judge 3.0 미만 63개(10%)를 건너뛰어도 에이전트 ACCEPT는 하나도 줄지 않았습니다. 건너뛴 63개 중 사람이 좋다고 본 스템은 3개였습니다. 이 데이터의 Judge 점수 범위(0.93–8.71)는 팀 측정(1~5)과 달라, 같은 기준이 같은 비율을 거른다는 보장은 없습니다.
+
 ## 실행
 
 판정 모델은 GPU 80GB급 서버에서 OpenAI 호환 API로 띄웁니다. main 서버는 GPU가 필요 없습니다.

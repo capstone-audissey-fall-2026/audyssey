@@ -130,6 +130,12 @@ class Settings(BaseSettings):
     # The agent's overall is 1.0 ACCEPT / 0.4 HOLD / 0.0 REJECT, not the SAM Judge 1-5 scale,
     # so filter=agent uses this instead of judge_pass_threshold. 0.4 also passes HOLD.
     stem_agent_pass_threshold: float = Field(default=1.0, ge=0, le=1)
+    # Optional SAM Audio Judge prefilter for filter=agent: tracks whose Judge overall is below
+    # stem_agent_prefilter_min fail without calling the agent (cheap first pass). "real" runs
+    # the Judge in this process, "remote" calls AUDYSSEY_FILTER_URL. The minimum is on the
+    # Judge's own ~1-5 scale and should be calibrated like judge_pass_threshold.
+    stem_agent_prefilter: Literal["none", "real", "remote"] = "none"
+    stem_agent_prefilter_min: float = 3.0
 
     def planner_endpoint(self) -> LLMEndpoint:
         return LLMEndpoint(

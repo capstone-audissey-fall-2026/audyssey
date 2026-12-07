@@ -74,6 +74,14 @@ def load_tools(settings: Settings) -> Tools:
             raise ValueError(f"AUDYSSEY_{name}_URL is required for remote mode")
     if settings.filter == "agent" and not settings.stem_agent_url.strip():
         raise ValueError("AUDYSSEY_STEM_AGENT_URL is required for filter=agent")
+    if (
+        settings.filter == "agent"
+        and settings.stem_agent_prefilter == "remote"
+        and not settings.filter_url.strip()
+    ):
+        raise ValueError(
+            "AUDYSSEY_FILTER_URL is required for AUDYSSEY_STEM_AGENT_PREFILTER=remote"
+        )
     planning = import_module(f"audyssey.tools.planning.{settings.planner}")
     separation = import_module(f"audyssey.tools.separation.{settings.separator}")
     filtering = import_module(f"audyssey.tools.filtering.{settings.filter}")

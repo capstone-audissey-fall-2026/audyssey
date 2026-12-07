@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,7 @@ from audyssey.media import write_wav
 from audyssey.settings import Settings
 from audyssey.tools import judge_verdict, load_tools
 from audyssey.tools.filtering import agent as filtering_agent
+from audyssey.tools.filtering import remote as remote_filter
 from audyssey.tools.filtering.stem_agent import StemFilterAgent, load_config
 from audyssey.tools.filtering.stem_agent.audio import Clip
 from audyssey.tools.filtering.stem_agent.backend import (
@@ -104,6 +106,42 @@ class StemAgentJudgeTests(unittest.TestCase):
         # A team that wants unsure stems kept can lower the app threshold.
         self.assertTrue(judge_verdict(result, 0.4).passed)
 
+    def judge_with_prefilter(self, sam_overall: float | None):
+        sam = FilterResult(
+            passed=True,
+            scores={} if sam_overall is None else {"overall": sam_overall},
+        )
+        env = {"AUDYSSEY_STEM_AGENT_PREFILTER": "remote"}
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(remote_filter, "judge", return_value=sam) as sam_judge,
+        ):
+            result = self.judge("clean.wav")
+        sam_judge.assert_called_once()
+        return result
+
+    def test_prefilter_off_by_default_does_not_add_a_judge_score(self):
+        self.assertNotIn("sam_overall", self.judge("clean.wav").scores)
+
+    def test_low_sam_judge_score_fails_without_asking_the_agent(self):
+        result = self.judge_with_prefilter(1.8)
+        self.assertFalse(result.passed)
+        self.assertEqual(result.scores, {"overall": 0.0, "sam_overall": 1.8})
+        self.assertEqual(result.reason, "sam judge prefilter overall 1.80 < 3.0")
+        self.assertEqual(self.fake.calls, 0)
+
+    def test_high_sam_judge_score_goes_on_to_the_agent(self):
+        result = self.judge_with_prefilter(4.2)
+        self.assertTrue(result.passed)
+        self.assertEqual(result.scores["overall"], 1.0)
+        self.assertEqual(result.scores["sam_overall"], 4.2)
+        self.assertGreater(self.fake.calls, 0)
+
+    def test_missing_sam_judge_score_falls_back_to_the_agent(self):
+        result = self.judge_with_prefilter(None)
+        self.assertTrue(result.passed)
+        self.assertGreater(self.fake.calls, 0)
+
 
 class StemAgentWiringTests(unittest.TestCase):
     def test_agent_mode_requires_url(self):
@@ -159,6 +197,17 @@ class StemAgentWiringTests(unittest.TestCase):
             passed=False, scores={"overall": 0.2}, reason="judge overall 0.20 < 0.6"
         )
         self.assertEqual(judge_verdict(tool, 0.5).reason, "judge overall 0.20 < 0.5")
+
+    def test_remote_prefilter_requires_the_filter_url(self):
+        with self.assertRaisesRegex(ValueError, "AUDYSSEY_FILTER_URL"):
+            load_tools(
+                Settings(
+                    filter="agent",
+                    stem_agent_url="http://judge/v1",
+                    stem_agent_prefilter="remote",
+                    filter_url=" ",
+                )
+            )
 
     def test_settings_feed_the_agent_config(self):
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:

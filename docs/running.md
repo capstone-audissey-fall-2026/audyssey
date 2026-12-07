@@ -311,6 +311,8 @@ Studio 주소(Agent Server 기본 `http://127.0.0.1:2024`)에서 `audyssey`를 �
 | `AUDYSSEY_STEM_AGENT_CONFIG` | 빈 값 | filter=agent 임계값·단계 설정 JSON 경로. 비우면 검증된 기본값 |
 | `AUDYSSEY_STEM_AGENT_TIMEOUT_S` | `120` | filter=agent 판정 요청 하나의 제한 시간(초) |
 | `AUDYSSEY_STEM_AGENT_PASS_THRESHOLD` | `1.0` | filter=agent 합격 기준. 에이전트 `overall`(ACCEPT 1.0 / HOLD 0.4 / REJECT 0.0)과 비교하며, filter=agent일 때는 `AUDYSSEY_JUDGE_PASS_THRESHOLD` 대신 쓰임. `0.4`면 HOLD도 통과 |
+| `AUDYSSEY_STEM_AGENT_PREFILTER` | `none` | filter=agent 앞에 SAM Audio Judge 1차 거름망. `real`(main에서 직접) 또는 `remote`(`AUDYSSEY_FILTER_URL` 도구 서버). [filtering_agent.md](filtering_agent.md) |
+| `AUDYSSEY_STEM_AGENT_PREFILTER_MIN` | `3.0` | 1차 거름망 기준. Judge overall(약 1~5)이 이보다 낮으면 에이전트 없이 불합격 |
 | `AUDYSSEY_GENERATOR` | `stub` | 생성·채점 도구. `stub`, `real`, `remote` (Compose 기본 `remote`) |
 | `AUDYSSEY_SEPARATOR_URL` / `AUDYSSEY_FILTER_URL` / `AUDYSSEY_GROUNDING_URL` / `AUDYSSEY_GENERATOR_URL` | 빈 값 | remote 도구 서버 주소. remote인데 비어 있으면 시작할 때 오류 (Compose 기본 `http://separation:8700` 등) |
 | `AUDYSSEY_TOOL_TOKEN` | 빈 값 | 도구 서버 Bearer 토큰. main과 도구 서버에 같은 값 |
