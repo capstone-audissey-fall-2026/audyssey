@@ -7,7 +7,7 @@ import { newTrackSpan } from "../lib/newTrack";
 import { PendingEdits } from "../lib/pendingEdits";
 import { reconcileSelection, transportAction } from "../lib/selection";
 import { removeSpan } from "../lib/span";
-import { engineTracks, heldTracks, keepCommands, regenerateBlockedReason, withRender } from "../lib/trackActions";
+import { engineTracks, heldTracks, keepAllCommands, keepCommands, regenerateBlockedReason, withRender } from "../lib/trackActions";
 import type { Command, Job, Lane, Span, TraceCall } from "../types";
 import EditBar from "./EditBar";
 import Inspector, { EdgePopover } from "./Inspector";
@@ -168,6 +168,12 @@ export default function VideoEditor({ job, busy, run, receive }: VideoEditorProp
     return next;
   };
 
+  // Keep switches apply to the engine at once; the server catches up.
+  const applyKeep = (label: string, commands: Command[]) => {
+    for (const c of commands) if (c.type === "keep" || c.type === "drop") engine?.setKeep(c.source_id, c.type === "keep");
+    void exec(label, commands);
+  };
+
   const selectedRow = view.rows.find((r) => r.id === selected);
   const selectedSource = job.sources.find((s) => s.id === selected);
   const highlight =
@@ -260,11 +266,8 @@ export default function VideoEditor({ job, busy, run, receive }: VideoEditorProp
         onAddTrack={() => setDraft([newTrackSpan(engine?.now() ?? time, job.duration)])}
         onDraftSpansChange={setDraft}
         onGainCommit={(id, gain) => exec("Setting volume", [{ type: "set_gain", source_id: id, gain }]).then(() => undefined)}
-        onKeepChange={(id, keep) => {
-          const commands = keepCommands(view, id, keep);
-          for (const c of commands) if (c.type === "keep" || c.type === "drop") engine?.setKeep(c.source_id, c.type === "keep");
-          void exec(keep ? "Including track" : "Excluding track", commands);
-        }}
+        onKeepAll={(keep) => applyKeep(keep ? "Including all tracks" : "Excluding all tracks", keepAllCommands(view, keep))}
+        onKeepChange={(id, keep) => applyKeep(keep ? "Including track" : "Excluding track", keepCommands(view, id, keep))}
         onPlay={playTrack}
         onSeek={(t) => engine?.seek(t)}
         onSelect={(id) => id !== "residual" && setSelected(id)}

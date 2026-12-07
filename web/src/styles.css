@@ -167,7 +167,8 @@ h1, h2, h3, p { margin: 0; }
 .lane.obj .lh-name { padding-inline: 6px; font-size: 0.8125rem; }
 .lane.obj .lane-track { min-height: 26px; cursor: pointer; }
 .ob { position: absolute; top: 8px; bottom: 8px; min-width: 3px; border-radius: 3px; opacity: 0.85; }
-.lane-label-sp { border-inline-end: 1px solid var(--border); }
+.lane-label-sp { display: flex; align-items: center; padding-inline: 4px; border-inline-end: 1px solid var(--border); }
+.all-keep { min-height: 20px; font-size: 0.75rem; }
 .lane-track { position: relative; min-height: 52px; }
 .ruler .lane-track { height: 22px; min-height: 0; cursor: pointer; }
 .ruler { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--border); }

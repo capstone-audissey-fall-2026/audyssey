@@ -23,6 +23,7 @@ interface TimelineProps {
   onSpansChange: (id: string, spans: Span[]) => void;
   onGainCommit: (id: string, gain: number) => Promise<void> | void; // id may be "residual"
   onKeepChange: (id: string, keep: boolean) => void;
+  onKeepAll?: (keep: boolean) => void; // every track at once; turning on leaves the residual off
   // Why changes are unavailable right now (a command or the job is running); null when they are allowed.
   disabled: string | null;
   jobRunning?: boolean;
@@ -67,6 +68,7 @@ export default function Timeline({
   onSpansChange,
   onGainCommit,
   onKeepChange,
+  onKeepAll,
   disabled,
   jobRunning = false,
   target = null,
@@ -75,6 +77,7 @@ export default function Timeline({
   onAddTrack,
 }: TimelineProps) {
   const { rows, residual } = view;
+  const anyKept = rows.some((r) => r.keep) || !!residual?.keep;
   const duration = Math.max(view.duration, 0.1);
   const [gainDraft, setGainDraft] = useState<{ id: string; percent: number } | null>(null);
   const [pickedSpan, setPickedSpan] = useState<{ id: string; index: number } | null>(null);
@@ -250,7 +253,19 @@ export default function Timeline({
   return (
     <section className="tl panel" aria-label="Timeline" onDragStart={(event) => event.preventDefault()}>
       <div className="lane ruler">
-        <div className="lane-label-sp" />
+        <div className="lane-label-sp">
+          {onKeepAll && rows.length > 0 ? (
+            <button
+              className="btn sm all-keep"
+              disabled={disabled !== null}
+              onClick={() => onKeepAll(!anyKept)}
+              title={disabled ?? (anyKept ? "Turn off every track and the rest of the original audio" : "Turn on every track; the rest of the original audio stays off")}
+              type="button"
+            >
+              {anyKept ? "All tracks off" : "All tracks on"}
+            </button>
+          ) : null}
+        </div>
         <div className="lane-track" onPointerDown={seekAt} onPointerMove={(event) => event.buttons === 1 && seekAt(event)}>
           {ticks.map((second, index) => {
             const left = +((second / duration) * 100).toFixed(3);

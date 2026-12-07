@@ -107,3 +107,35 @@ test("heldTracks keeps the loaded tracks while a change runs, so no pitched copy
   assert.deepEqual(heldTracks(before, next, null), next);
   assert.deepEqual(heldTracks(null, next, "Raise pitch"), next);
 });
+
+test("keepAllCommands turns every track off with the residual, and on without it", async (context) => {
+  const [{ keepAllCommands }, jobToView] = await load(context);
+  const on = job({
+    sources: [
+      source("s1", { keep: false }),
+      source("s2", { origin: "generated", replaces: "s1" }),
+      source("s3"),
+    ],
+  });
+  assert.deepEqual(keepAllCommands(jobToView(on), false), [
+    { type: "drop", source_id: "s2" },
+    { type: "drop", source_id: "s3" },
+    { type: "drop", source_id: "residual" },
+  ]);
+  // All off: the generated side of the pair comes back, the residual stays off.
+  const off = job({
+    residual: { path: "residual.wav", keep: false, gain: 1 },
+    sources: [
+      source("s1", { keep: false }),
+      source("s2", { keep: false, origin: "generated", replaces: "s1" }),
+      source("s3", { keep: false }),
+    ],
+  });
+  assert.deepEqual(keepAllCommands(jobToView(off), true), [
+    { type: "keep", source_id: "s2" },
+    { type: "keep", source_id: "s3" },
+  ]);
+  // A pair whose original already plays keeps that choice.
+  const original = job({ sources: [source("s1"), source("s2", { keep: false, origin: "generated", replaces: "s1" }), source("s3", { keep: false })] });
+  assert.deepEqual(keepAllCommands(jobToView(original), true), [{ type: "keep", source_id: "s3" }]);
+});

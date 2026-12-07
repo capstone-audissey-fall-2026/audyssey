@@ -80,3 +80,12 @@ test("the playhead and ruler follow the time in seconds", async (context) => {
   assert.match(render(Timeline, timelineProps(view, { time: 2.5 })), /class="playhead" style="left:25%"/);
   assert.match(render(Timeline, timelineProps(view)), /0 s/);
 });
+
+test("the all-tracks button turns everything off while anything plays, else on", async (context) => {
+  const [Timeline, jobToView] = await load(context);
+  const playing = jobToView(job({ sources: [source("s1"), source("s2", { keep: false })] }));
+  assert.match(render(Timeline, timelineProps(playing, { onKeepAll: () => {} })), />All tracks off</);
+  const silent = jobToView(job({ residual: { path: "residual.wav", keep: false, gain: 1 }, sources: [source("s1", { keep: false })] }));
+  assert.match(render(Timeline, timelineProps(silent, { onKeepAll: () => {} })), />All tracks on</);
+  assert.doesNotMatch(render(Timeline, timelineProps(playing)), /All tracks/);
+});
