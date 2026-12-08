@@ -88,6 +88,7 @@ export type Command =
   | { type: "reseparate"; source_id: string; description?: string | null; spans?: Span[] | null }
   | { type: "trim"; source_id: string; undo?: boolean; spans?: Span[] | null }
   | { type: "rename"; source_id: string; name: string }
+  | { type: "remove"; source_id: string }
   | { type: "generate"; source_id: string; description?: string | null; generator?: Generator }
   | { type: "add_source"; plan: SourcePlan; method: Method; generator?: Generator }
   | { type: "render"; include_residual_stem: boolean };

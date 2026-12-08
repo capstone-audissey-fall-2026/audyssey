@@ -20,6 +20,7 @@ from audyssey.contracts import (
     Trim,
     Generate,
     Rename,
+    Remove,
 )
 from audyssey.media import read_wav, extract_audio
 from audyssey.settings import Settings
@@ -187,6 +188,24 @@ class GraphTests(unittest.TestCase):
         job = graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
         with self.assertRaisesRegex(ValueError, "not trimmed"):
             graph.handle_command(job, Trim(source_id=source.id, undo=True), self.ctx)
+
+    def test_remove_drops_the_source_and_keeps_the_residual(self):
+        job = graph.analyze(self.job, self.ctx)
+        source = job.sources[0]
+        residual = read_wav(self.directory / job.residual.path)
+        job = graph.handle_command(job, Remove(source_id=source.id), self.ctx)
+        self.assertIsNone(job.find_source(source.id))
+        # A later residual refresh still subtracts the removed track.
+        graph.refresh_residual(job, self.ctx)
+        np.testing.assert_allclose(read_wav(self.directory / job.residual.path), residual, atol=1e-7)
+        graph.handle_command(job, Render(), self.ctx)
+        self.assertFalse(any(stem.endswith(f"/{source.id}.wav") for stem in job.outputs.stems))
+        # Its id is not reused, so its track file is not overwritten.
+        self.assertNotEqual(job.next_source_id(), source.id)
+        with self.assertRaises(KeyError):
+            graph.check_command(job, Remove(source_id=source.id))
+        with self.assertRaisesRegex(ValueError, "residual"):
+            graph.check_command(job, Remove(source_id="residual"))
 
     def test_elevenlabs_sources_use_the_elevenlabs_generator(self):
         graph.analyze(self.job, self.ctx)
@@ -727,6 +746,20 @@ class GraphTests(unittest.TestCase):
         job.sources[0].keep = False
         graph.refresh_residual(job, self.ctx)
         np.testing.assert_array_equal(read_wav(self.directory / job.residual.path), original_residual)
+
+    def test_trim_cuts_a_generated_track_without_touching_the_residual(self):
+        from audyssey.media import write_wav
+        job = graph.analyze(self.job, self.ctx)
+        residual = read_wav(self.directory / job.residual.path)
+        write_wav(self.directory / "generated.wav", np.ones((len(residual), 1)))
+        plan = SourcePlan(name="extra", kind="sfx", description="extra", spans=[Span(start=0, end=2)])
+        job.sources.append(Source(id="s9", origin="generated", plan=plan, track_path="generated.wav"))
+        job = graph.handle_command(job, Trim(source_id="s9", spans=[Span(start=0.2, end=0.6)]), self.ctx)
+        trimmed = read_wav(self.directory / job.find_source("s9").track_path)
+        self.assertTrue(np.all(trimmed[: round(0.1 * 48000)] == 0))
+        self.assertTrue(np.all(trimmed[round(0.3 * 48000) : round(0.5 * 48000)] == 1))
+        self.assertTrue(np.all(trimmed[round(0.7 * 48000) :] == 0))
+        np.testing.assert_array_equal(read_wav(self.directory / job.residual.path), residual)
 
     def test_sound_job_unchanged(self):
         from unittest.mock import Mock

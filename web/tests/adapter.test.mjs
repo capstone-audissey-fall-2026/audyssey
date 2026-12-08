@@ -35,15 +35,6 @@ test("jobToView drops the residual row when there is no residual file", async (c
   });
 });
 
-test("spans are editable only for separated sources of a video with audio", async (context) => {
-  const { jobToView } = await (await ssr(context)).ssrLoadModule("/src/lib/adapter.ts");
-  const sources = [source("s1"), source("s2", { origin: "generated", replaces: "s1" })];
-  const normal = jobToView(job({ sources }));
-  assert.deepEqual(normal.rows.map((r) => r.spansEditable), [true, false]);
-  const silent = jobToView(job({ silent: true, sources }));
-  assert.deepEqual(silent.rows.map((r) => r.spansEditable), [false, false]);
-});
-
 test("a failed source keeps its row without a track", async (context) => {
   const { jobToView } = await (await ssr(context)).ssrLoadModule("/src/lib/adapter.ts");
   const steps = [{ key: "separate:s1", status: "failed", round: 0, max_rounds: 0, message: "Audyssey tools server unreachable" }];

@@ -1,6 +1,4 @@
 import type { RefObject } from "react";
-import type { HighlightBox } from "../lib/highlight";
-import HighlightOverlay from "./HighlightOverlay";
 import Icon from "./Icon";
 
 interface StageProps {
@@ -10,29 +8,15 @@ interface StageProps {
   isPlaying: boolean;
   onTogglePlay: () => void;
   onSeek: (time: number) => void;
-  boxes: HighlightBox[];
-  // Chip text and swatch colour; a null colour means the source has no on-screen location.
-  highlight: { text: string; color: string | null } | null;
   videoRef: RefObject<HTMLVideoElement | null>;
 }
 
-export default function Stage({ videoSrc, duration, time, isPlaying, onTogglePlay, onSeek, boxes, highlight, videoRef }: StageProps) {
+export default function Stage({ videoSrc, duration, time, isPlaying, onTogglePlay, onSeek, videoRef }: StageProps) {
   return (
     <>
       <div className="stage-view">
         <div className="video-box">
           <video ref={videoRef} src={videoSrc} muted playsInline preload="auto" onClick={onTogglePlay} />
-          <HighlightOverlay boxes={boxes} videoRef={videoRef} />
-          {highlight ? (
-            <p className="chip">
-              <span
-                aria-hidden="true"
-                className={highlight.color ? "sw" : "sw sw-none"}
-                style={highlight.color ? { background: highlight.color } : undefined}
-              />
-              {highlight.text}
-            </p>
-          ) : null}
         </div>
       </div>
       <div className="transport">

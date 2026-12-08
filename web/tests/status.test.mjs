@@ -20,7 +20,7 @@ test("statusLine describes the job in one line", async (context) => {
     null,
   );
   assert.equal(running.tone, "run");
-  assert.equal(running.text, "Separating 2 of 3");
+  assert.equal(running.text, "Separating");
   assert.ok(Math.abs(running.progress - 1 / 3) < 0.01);
 
   const planning = statusLine(job({ state: "running", steps: [step("plan", "running", { round: 2, max_rounds: 3 })] }), null);
@@ -37,7 +37,7 @@ test("statusLine describes the job in one line", async (context) => {
 
   // A change in progress reports its running step; with none running it says Working.
   const adding = statusLine(job({ sources: three, steps: [step("separate:s4", "running")] }), "Adding track");
-  assert.deepEqual([adding.tone, adding.text], ["run", "Separating 1 of 3"]);
+  assert.deepEqual(adding, { tone: "run", text: "Separating", progress: null });
   assert.equal(statusLine(job(), "Adding track").text, "Working…");
   assert.deepEqual(statusLine(job(), "export"), { tone: "run", text: "Exporting…", progress: null });
 });

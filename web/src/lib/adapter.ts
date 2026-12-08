@@ -15,7 +15,6 @@ export interface TrackRow {
   pitch: number;
   trackPath: string | null;
   spans: SpanBox[];
-  spansEditable: boolean;
   pairOf: string | null;
   filter: FilterResult | null;
   attempts: number;
@@ -60,8 +59,6 @@ export function jobToView(job: Job): JobView {
       pitch: s.pitch_semitones,
       trackPath: s.track_path,
       spans: s.plan.spans.map((span, n) => ({ id: `${s.id}#${n}`, start: span.start, end: span.end })),
-      // The generator does not use spans; a silent video has no audio to re-separate.
-      spansEditable: s.origin === "separated" && !job.silent,
       pairOf: pair && shown.some((t) => t.id === pair) ? pair : null,
       filter: s.filter,
       attempts: s.attempts,

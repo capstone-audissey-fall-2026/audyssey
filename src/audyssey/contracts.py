@@ -121,6 +121,8 @@ class Job(Model):
     mono_path: str = ""
     peaks_path: str = ""
     sources: list[Source] = Field(default_factory=list)
+    # Sources the user removed; separated ones stay subtracted from the residual.
+    removed: list[Source] = Field(default_factory=list)
     residual: Residual = Field(default_factory=Residual)
     plan_issues: list[PlanIssue] = Field(default_factory=list)
     steps: list[StepStatus] = Field(default_factory=list)
@@ -135,6 +137,12 @@ class Job(Model):
     def find_source(self, source_id: str) -> Source | None:
         return next((s for s in self.sources if s.id == source_id), None)
 
+    def next_source_id(self) -> str:
+        used = [
+            int(s.id[1:]) for s in self.sources + self.removed if s.id[1:].isdigit()
+        ]
+        return f"s{max(used, default=0) + 1}"
+
 
 class Keep(Model):
     type: Literal["keep"] = "keep"
@@ -143,6 +151,13 @@ class Keep(Model):
 
 class Drop(Model):
     type: Literal["drop"] = "drop"
+    source_id: str
+
+
+class Remove(Model):
+    """Delete the source from the result; a separated source's sound does not return to the residual."""
+
+    type: Literal["remove"] = "remove"
     source_id: str
 
 
@@ -204,6 +219,7 @@ class Render(Model):
 Command = Annotated[
     Keep
     | Drop
+    | Remove
     | SetGain
     | SetPitch
     | Reseparate

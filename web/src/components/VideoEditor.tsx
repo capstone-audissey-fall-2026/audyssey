@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { fileUrl, getRouter, getSystem, getTrace, sendCommand } from "../api";
 import { jobToView } from "../lib/adapter";
 import { AudioEngine, type EngineTrack } from "../lib/audioEngine";
-import { highlightChip, visibleBoxes } from "../lib/highlight";
 import { newTrackSpan } from "../lib/newTrack";
 import { PendingEdits } from "../lib/pendingEdits";
 import { reconcileSelection, transportAction } from "../lib/selection";
@@ -175,11 +174,6 @@ export default function VideoEditor({ job, busy, run, receive }: VideoEditorProp
   };
 
   const selectedRow = view.rows.find((r) => r.id === selected);
-  const selectedSource = job.sources.find((s) => s.id === selected);
-  const highlight =
-    selectedRow && selectedSource
-      ? { text: highlightChip(selectedRow, selectedSource), color: selectedSource.plan.visual_hint ? selectedRow.color : null }
-      : null;
 
   return (
     <div className="editor">
@@ -197,9 +191,7 @@ export default function VideoEditor({ job, busy, run, receive }: VideoEditorProp
       <div className="wrap">
       <section className="stage panel" aria-label="Video">
         <Stage
-          boxes={visibleBoxes(view.rows, job.sources, selected, time)}
           duration={job.duration}
-          highlight={highlight}
           isPlaying={engine?.isPlaying ?? false}
           onSeek={(t) => engine?.seek(t)}
           onTogglePlay={togglePlay}
@@ -243,7 +235,7 @@ export default function VideoEditor({ job, busy, run, receive }: VideoEditorProp
               pending.discard();
               bump();
             }}
-            pendingSpans={selectedRow.origin === "separated" ? pending.get(selectedRow.id) : null}
+            pendingSpans={pending.get(selectedRow.id)}
             row={selectedRow}
           />
         ) : null}
@@ -269,6 +261,11 @@ export default function VideoEditor({ job, busy, run, receive }: VideoEditorProp
         onKeepAll={(keep) => applyKeep(keep ? "Including all tracks" : "Excluding all tracks", keepAllCommands(view, keep))}
         onKeepChange={(id, keep) => applyKeep(keep ? "Including track" : "Excluding track", keepCommands(view, id, keep))}
         onPlay={playTrack}
+        onRemove={(id) => {
+          pending.discard(id);
+          setSolo((current) => (current === id ? null : current));
+          void exec("Removing track", [{ type: "remove", source_id: id }]);
+        }}
         onSeek={(t) => engine?.seek(t)}
         onSelect={(id) => id !== "residual" && setSelected(id)}
         onSpansChange={(id, spans) => {
