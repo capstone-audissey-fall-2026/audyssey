@@ -35,6 +35,8 @@ export function commandSentence(command: Command, view: JobView): string {
       return `Re-separate ${name}`;
     case "generate":
       return `Generate ${name} instead`;
+    case "remove":
+      return `Remove ${name}`;
     case "rename":
       return `Rename ${name} to ${command.name}`;
     case "trim":

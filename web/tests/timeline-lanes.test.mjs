@@ -9,7 +9,7 @@ async function load(context) {
 }
 const twoSpans = [{ start: 0, end: 1 }, { start: 2, end: 3 }];
 
-test("a generated lane shows its spans read-only, with the reason", async (context) => {
+test("generated lanes have editable spans too, so they can be trimmed", async (context) => {
   const [Timeline, jobToView] = await load(context);
   const view = jobToView(
     job({
@@ -23,12 +23,10 @@ test("a generated lane shows its spans read-only, with the reason", async (conte
   const separated = laneOf(html, "s1");
   const generated = laneOf(html, "s2");
   assert.equal((separated.match(/ev-handle-left/g) ?? []).length, 2);
-  assert.doesNotMatch(generated, /ev-handle/);
-  assert.match(generated, /title="Spans of generated tracks cannot be edited\."/);
-  assert.equal((generated.match(/class="ev"/g) ?? []).length, 2);
+  assert.equal((generated.match(/ev-handle-left/g) ?? []).length, 2);
 });
 
-test("a silent video has no residual lane and read-only spans", async (context) => {
+test("a silent video has no residual lane and editable spans", async (context) => {
   const [Timeline, jobToView] = await load(context);
   const view = jobToView(
     job({
@@ -39,7 +37,7 @@ test("a silent video has no residual lane and read-only spans", async (context) 
   );
   const html = render(Timeline, timelineProps(view));
   assert.doesNotMatch(html, /Rest of the original audio/);
-  assert.doesNotMatch(html, /ev-handle/);
+  assert.match(html, /ev-handle/);
 });
 
 test("a failed source shows Failed, no waveform and a disabled Play", async (context) => {
@@ -79,4 +77,24 @@ test("the playhead and ruler follow the time in seconds", async (context) => {
   const view = jobToView(job({ duration: 10, sources: [source("s1")] }));
   assert.match(render(Timeline, timelineProps(view, { time: 2.5 })), /class="playhead" style="left:25%"/);
   assert.match(render(Timeline, timelineProps(view)), /0 s/);
+});
+
+test("the all-tracks button turns everything off while anything plays, else on", async (context) => {
+  const [Timeline, jobToView] = await load(context);
+  const playing = jobToView(job({ sources: [source("s1"), source("s2", { keep: false })] }));
+  assert.match(render(Timeline, timelineProps(playing, { onKeepAll: () => {} })), />All tracks off</);
+  const silent = jobToView(job({ residual: { path: "residual.wav", keep: false, gain: 1 }, sources: [source("s1", { keep: false })] }));
+  assert.match(render(Timeline, timelineProps(silent, { onKeepAll: () => {} })), />All tracks on</);
+  assert.doesNotMatch(render(Timeline, timelineProps(playing)), /All tracks/);
+});
+
+test("each track name has a Remove button; the rest of the original audio does not", async (context) => {
+  const [Timeline, jobToView] = await load(context);
+  const view = jobToView(job({ sources: [source("s1", { plan: plan("dog", twoSpans) })] }));
+  const html = render(Timeline, timelineProps(view, { onRemove() {} }));
+  assert.match(laneOf(html, "s1"), /aria-label="Remove dog"/);
+  assert.doesNotMatch(laneOf(html, "residual"), /lh-remove/);
+  assert.doesNotMatch(render(Timeline, timelineProps(view)), /lh-remove/);
+  const busy = render(Timeline, timelineProps(view, { onRemove() {}, disabled: "Wait for the change to finish." }));
+  assert.match(laneOf(busy, "s1"), /<button aria-label="Remove dog" class="lh-remove" disabled=""/);
 });

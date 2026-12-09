@@ -21,7 +21,7 @@ const STEP_TEXT: Record<string, string> = {
   render: "Rendering",
 };
 
-// These steps run once per source, so they can say "2 of 3".
+// These steps run once per source, so the bar can fill as sources finish.
 const PER_SOURCE = new Set(["separate", "generate", "judge", "score"]);
 
 const stepKey = (key: string) => key.split(":")[0];
@@ -48,7 +48,8 @@ export function statusLine(job: Job | null, busy: string | null): StatusLine {
     const group = job.steps.filter((s) => stepKey(s.key) === key);
     const done = group.filter((s) => s.status !== "running" && s.status !== "pending").length;
     const total = Math.max(tracks, group.length);
-    return { tone: "run", text: `${verb} ${done + 1} of ${total}`, progress: done / total };
+    // No "2 of 7": a change redoes only some sources, so an index or fraction would mislead.
+    return { tone: "run", text: verb, progress: busy ? null : done / total };
   }
   return { tone: "run", text: running.round > 1 ? `${verb} (round ${running.round})` : verb, progress: null };
 }

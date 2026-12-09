@@ -23,6 +23,8 @@ interface TimelineProps {
   onSpansChange: (id: string, spans: Span[]) => void;
   onGainCommit: (id: string, gain: number) => Promise<void> | void; // id may be "residual"
   onKeepChange: (id: string, keep: boolean) => void;
+  onKeepAll?: (keep: boolean) => void; // every track at once; turning on leaves the residual off
+  onRemove?: (id: string) => void; // asked only after the user confirms
   // Why changes are unavailable right now (a command or the job is running); null when they are allowed.
   disabled: string | null;
   jobRunning?: boolean;
@@ -44,7 +46,6 @@ interface ActiveDrag {
   spans: Span[];
 }
 
-const GENERATED_REASON = "Spans of generated tracks cannot be edited.";
 const LAST_SPAN_REASON = "A track needs at least one span.";
 const NO_AUDIO_REASON = "No audio yet.";
 const RESIDUAL = "residual";
@@ -67,6 +68,8 @@ export default function Timeline({
   onSpansChange,
   onGainCommit,
   onKeepChange,
+  onKeepAll,
+  onRemove,
   disabled,
   jobRunning = false,
   target = null,
@@ -75,9 +78,15 @@ export default function Timeline({
   onAddTrack,
 }: TimelineProps) {
   const { rows, residual } = view;
+  const anyKept = rows.some((r) => r.keep) || !!residual?.keep;
   const duration = Math.max(view.duration, 0.1);
   const [gainDraft, setGainDraft] = useState<{ id: string; percent: number } | null>(null);
   const [pickedSpan, setPickedSpan] = useState<{ id: string; index: number } | null>(null);
+  const [removing, setRemoving] = useState<TrackRow | null>(null);
+  const removeDialog = useRef<HTMLDialogElement | null>(null);
+  useEffect(() => {
+    if (removing) removeDialog.current?.showModal();
+  }, [removing]);
   const dragRef = useRef<ActiveDrag | null>(null);
   const draftRef = useRef<Span[]>([]);
   draftRef.current = draftSpans ?? [];
@@ -85,8 +94,6 @@ export default function Timeline({
   latest.current = { onSpansChange, onDraftSpansChange, duration };
 
   const spansOf = (row: TrackRow): Span[] => pending.get(row.id) ?? row.spans.map(({ start, end }) => ({ start, end }));
-  const editable = (row: TrackRow) => row.spansEditable && disabled === null;
-  const spanReason = (row: TrackRow) => (row.spansEditable ? disabled : GENERATED_REASON);
 
   const step = Math.max(1, Math.ceil(duration / 8));
   const ticks: number[] = [];
@@ -95,7 +102,7 @@ export default function Timeline({
   // Delete/Backspace removes the picked span, unless the key belongs to a text field.
   const pickedRow = pickedSpan ? rows.find((r) => r.id === pickedSpan.id) : undefined;
   useEffect(() => {
-    if (!pickedRow || !pickedSpan || !(pickedRow.spansEditable && disabled === null)) return;
+    if (!pickedRow || !pickedSpan || disabled !== null) return;
     const { id, index } = pickedSpan;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target;
@@ -250,7 +257,19 @@ export default function Timeline({
   return (
     <section className="tl panel" aria-label="Timeline" onDragStart={(event) => event.preventDefault()}>
       <div className="lane ruler">
-        <div className="lane-label-sp" />
+        <div className="lane-label-sp">
+          {onKeepAll && rows.length > 0 ? (
+            <button
+              className="btn sm all-keep"
+              disabled={disabled !== null}
+              onClick={() => onKeepAll(!anyKept)}
+              title={disabled ?? (anyKept ? "Turn off every track and the rest of the original audio" : "Turn on every track; the rest of the original audio stays off")}
+              type="button"
+            >
+              {anyKept ? "All tracks off" : "All tracks on"}
+            </button>
+          ) : null}
+        </div>
         <div className="lane-track" onPointerDown={seekAt} onPointerMove={(event) => event.buttons === 1 && seekAt(event)}>
           {ticks.map((second, index) => {
             const left = +((second / duration) * 100).toFixed(3);
@@ -270,8 +289,8 @@ export default function Timeline({
         const hasAudio = row.status === "done" && row.trackPath !== null;
         const status = statusView(row, jobRunning);
         const spans = spansOf(row);
-        const canEdit = editable(row);
-        const reason = spanReason(row);
+        const canEdit = disabled === null;
+        const reason = disabled;
         return (
           <div
             className={`${isSelected ? "lane sel" : "lane"}${target === row.id ? " target" : ""}`}
@@ -281,23 +300,40 @@ export default function Timeline({
             style={{ "--oc": row.color } as CSSProperties}
           >
             <div className="lane-head">
-              <button aria-current={isSelected ? "true" : "false"} className="lh-main" type="button">
-                <span className="lh-name">
-                  <span aria-hidden="true" className="sw" style={{ background: row.color }} />
-                  {row.name}
-                </span>
-                <span className="lh-meta">
-                  <span className={row.origin === "separated" ? "badge badge-sep" : "badge badge-gen"}>
-                    {row.origin === "separated" ? "Separated" : "Generated"}
+              <div className="lh-wrap">
+                <button aria-current={isSelected ? "true" : "false"} className="lh-main" type="button">
+                  <span className="lh-name">
+                    <span aria-hidden="true" className="sw" style={{ background: row.color }} />
+                    {row.name}
                   </span>
-                  {status.label && status.label !== "Done" ? (
-                    <span className={`st st-${status.tone === "run" ? "run" : status.tone === "wait" ? "queue" : "fail"}`} title={row.failure ?? undefined}>
-                      <Icon name={STATUS_ICON[status.tone ?? "err"]} />
-                      {status.label}
+                  <span className="lh-meta">
+                    <span className={row.origin === "separated" ? "badge badge-sep" : "badge badge-gen"}>
+                      {row.origin === "separated" ? "Separated" : "Generated"}
                     </span>
-                  ) : null}
-                </span>
-              </button>
+                    {status.label && status.label !== "Done" ? (
+                      <span className={`st st-${status.tone === "run" ? "run" : status.tone === "wait" ? "queue" : "fail"}`} title={row.failure ?? undefined}>
+                        <Icon name={STATUS_ICON[status.tone ?? "err"]} />
+                        {status.label}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+                {onRemove ? (
+                  <button
+                    aria-label={`Remove ${row.name}`}
+                    className="lh-remove"
+                    disabled={disabled !== null}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setRemoving(row);
+                    }}
+                    title={disabled ?? `Remove ${row.name}`}
+                    type="button"
+                  >
+                    ×
+                  </button>
+                ) : null}
+              </div>
               {laneControls(row.id, row.name, row.keep, row.gain, hasAudio)}
             </div>
             <div className="lane-track" onPointerDown={seekAt} onPointerMove={(event) => event.buttons === 1 && !dragRef.current && seekAt(event)}>
@@ -408,6 +444,27 @@ export default function Timeline({
             Add track
           </button>
         </div>
+      ) : null}
+      {removing ? (
+        <dialog aria-labelledby="remove-track-title" className="dlg dlg-sm" onClose={() => setRemoving(null)} ref={removeDialog}>
+          <div className="dlg-body">
+            <h2 className="dlg-title" id="remove-track-title">Remove {removing.name}?</h2>
+            <p>
+              {removing.origin === "separated"
+                ? "The track leaves the mix and the export. Its sound does not go back into the rest of the original audio."
+                : "The track leaves the mix and the export."}{" "}
+              This cannot be undone.
+            </p>
+            <form className="dlg-head dlg-actions" method="dialog">
+              <button autoFocus className="btn" value="cancel">
+                Cancel
+              </button>
+              <button className="btn danger" onClick={() => onRemove?.(removing.id)} value="remove">
+                Remove track
+              </button>
+            </form>
+          </div>
+        </dialog>
       ) : null}
     </section>
   );

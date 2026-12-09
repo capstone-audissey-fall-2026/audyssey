@@ -13,6 +13,20 @@ export function keepCommands(view: JobView, id: string, keep: boolean): Command[
   return commands;
 }
 
+// The all-tracks switch. Off also mutes the residual; on leaves it off, since it is usually left out of a listen.
+// Within a separated/generated pair only one plays: the side already on, else the generated one.
+export function keepAllCommands(view: JobView, keep: boolean): Command[] {
+  const commands: Command[] = [];
+  for (const row of view.rows) {
+    if (row.keep === keep) continue;
+    const other = row.pairOf ? view.rows.find((r) => r.id === row.pairOf) : undefined;
+    if (keep && other && (other.keep || row.origin !== "generated")) continue;
+    commands.push({ type: keep ? "keep" : "drop", source_id: row.id });
+  }
+  if (!keep && view.residual?.keep) commands.push({ type: "drop", source_id: "residual" });
+  return commands;
+}
+
 export type PrimaryAction = { label: string; command: Command } | { label: string; disabledReason: string };
 
 // The selected track's main button for the chosen method. An edited description goes with the command.

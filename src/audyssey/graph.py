@@ -22,6 +22,7 @@ from audyssey.contracts import (
     Job,
     Keep,
     PlanIssue,
+    Remove,
     Render,
     Reseparate,
     SetGain,
@@ -520,7 +521,7 @@ def refresh_residual(job: Job, ctx: Context) -> None:
     update_step(job, ctx, StepStatus(key="residual", status="running"))
     tracks = [
         directory / s.track_path
-        for s in job.sources
+        for s in job.sources + job.removed
         if s.origin == "separated" and s.track_path
     ]
     audio = directory / job.audio_path
@@ -931,7 +932,7 @@ def generation_plan(
             None,
         )
         target_source = replacement or Source(
-            id=f"s{max(int(s.id[1:]) for s in job.sources) + 1}",
+            id=job.next_source_id(),
             plan=source.plan.model_copy(deep=True),
             origin="generated",
             replaces=source.id,
@@ -985,6 +986,9 @@ def check_command(job: Job, cmd: Command) -> None:
         elif isinstance(cmd, SetPitch):
             if source is None:
                 raise ValueError("residual does not support pitch")
+        elif isinstance(cmd, Remove):
+            if source is None:
+                raise ValueError("residual cannot be removed")
         elif isinstance(cmd, Rename):
             if source is None:
                 raise ValueError("residual cannot be renamed")
@@ -1062,9 +1066,8 @@ def handle_command(job: Job, cmd: Command, ctx: Context) -> Job:
         update_step(job, ctx, StepStatus(key="render", status="done"))
     elif isinstance(cmd, AddSource):
         plans, _ = check_plans([cmd.plan], job.duration)
-        number = max((int(s.id[1:]) for s in job.sources), default=0) + 1
         source = Source(
-            id=f"s{number}",
+            id=job.next_source_id(),
             plan=plans[0],
             origin="generated" if cmd.method == "generate" else "separated",
             generator=cmd.generator,
@@ -1096,6 +1099,13 @@ def handle_command(job: Job, cmd: Command, ctx: Context) -> Job:
                 target_source.keep = True
         elif isinstance(cmd, (Keep, Drop)):
             target.keep = isinstance(cmd, Keep)
+        elif isinstance(cmd, Remove):
+            assert source is not None
+            job.sources.remove(source)
+            job.removed.append(source)
+            for other in job.sources:
+                if other.replaces == source.id:
+                    other.replaces = None
         elif isinstance(cmd, SetGain):
             target.gain = cmd.gain
         elif isinstance(cmd, SetPitch):
